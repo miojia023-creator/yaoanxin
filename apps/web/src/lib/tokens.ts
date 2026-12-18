@@ -1,14 +1,103 @@
-// 设计令牌：颜色取自 @yaoanxin/contracts 的 TOKEN_COLOR（与 design/tokens.json 一致）。
-// 规则：代码里只引用令牌名，不写裸色值。阶段 1 补齐字号阶梯、圆角、间距、字号缩放、交互时长。
-export { TOKEN_COLOR, TOKEN_TIMING, FONT_SCALE, BREAKPOINT_CONTAINER_PX } from '@yaoanxin/contracts';
+// 药安心 · 设计令牌（含原型用到的全部色值，代码只引用这里的名字，不写裸色值）。
+export { TOKEN_COLOR, TOKEN_TIMING, FONT_SCALE, BREAKPOINT_CONTAINER_PX, DRUG_COLORS, SLOTS, TIER_LABEL, DOSE_LABEL } from '@yaoanxin/contracts';
 
-export const FONT_SIZES = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 34, 44, 64] as const;
-
-export const RADII = [6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 999] as const;
-
-export const CONTROL = {
-  minTouch: 44,
-  buttonPrimary: '56–58px',
-  buttonSecondary: '46–54px',
-  chip: 'min 32–44px',
+export const C = {
+  primary: '#0A6CDB',
+  primaryInk: '#0A5BC0',
+  capsuleBlue: '#1A86FF',
+  mint: '#00D1C1',
+  navy: '#0B2D5E',
+  surface: '#F4F7FB',
+  surfaceBlue: '#EAF4FF',
+  line: '#E8EEF6',
+  border: '#D6DFEC',
+  ink2: '#4A5A72',
+  ink3: '#5B6B82',
+  muted: '#8A99AF',
+  danger: '#D92D20',
+  dangerInk: '#B42318',
+  dangerBg: '#FFF4F3',
+  dangerSoft: '#FFECEC',
+  dangerBorder: '#F3B3AD',
+  amber: '#F5A524',
+  amberInk: '#6B3F00',
+  amberBg: '#FFF7E8',
+  amberDeep: '#3D2500',
+  done: '#00A396',
+  doneInk: '#00796F',
+  doneBg: '#DFF8F5',
+  white: '#FFFFFF',
+  demoBar: '#0B2D5E',
+  // 原型模板用到的辅助色（非主令牌，但按 1% 还原必须逐值保留）
+  alertBorder: '#F04438',
+  amberLine: '#F5C26B',
+  amberDeepText: '#3D2500',
+  amberSub: '#6B5330',
+  amberBody: '#4A3A1F',
+  amberBtnText: '#5A3A00',
+  warnText: '#7A1A12',
+  warnBg: '#FFF1F0',
+  doneText: '#06302C',
+  doneBody: '#2F4A44',
+  doneBtnText: '#0B5F50',
+  blueText: '#0A3F86',
+  chipGrey: '#A9B6C8',
+  chipDisabled: '#A9CCF5',
+  progressTrack: '#DDE6F2',
+  rowDivider: '#E1E8F2',
+  ganttBorder: '#E3EAF4',
+  ganttGrid: '#EEF2F8',
+  fabShadow: '0 10px 24px rgba(10,108,219,0.35)',
+  alertShadow: '0 12px 32px rgba(217,45,32,0.12)',
+  sheetBottomShadow: '0 -12px 40px rgba(27,43,72,0.2)',
+  sheetSideShadow: '-12px 0 40px rgba(27,43,72,0.18)',
+  reportShadow: '0 20px 50px rgba(0,0,0,0.25)',
+  toastShadow: '0 10px 30px rgba(0,0,0,0.25)',
+  overlay45: 'rgba(27,43,72,0.45)',
+  overlay55: 'rgba(27,43,72,0.55)',
+  overlay65: 'rgba(27,43,72,0.65)',
+  overlayNavy55: 'rgba(11,45,94,0.55)',
+  badgeText: '#B9C7E0',
+  badgeLine: 'rgba(227,234,246,0.35)',
+  badgeFg: '#E3EAF6',
+  demoActiveFg: '#06302C',
+  devTag: '#9FE3D9',
+  scanDark: '#142036',
+  scanBarcodeBg: '#F6F3EC',
+  lightBulb: '#00D1C1',
+  dangerSub: '#7A1A12',
+  amberCare: '#F5C26B',
+  careBg: '#FFF1D6',
+  carePurple: '#F1ECFB',
+  carePurpleFg: '#5B3A9E',
+  blockedFg: '#8A4B00',
+  blockedBg: '#FFF4E0',
+  purpleGlow: 'rgba(142,78,198,0.2)',
+  yellowGlow: 'rgba(226,165,0,0.22)',
+  doneGlow: 'rgba(0,121,111,0.15)',
+  recGlow: 'rgba(217,45,32,0.18)',
+  surfaceBlue2: '#EAF2FF',
+  coolBlue: '#CFE2FA',
+  highRiskBg: '#FFF7F6',
+  highRiskChipBg: '#D92D20',
+  midRiskChipBg: '#FFE7B3',
+  midRiskBorder: '#F5D08A',
+  confirmChipBg: '#F5A524',
+  confirmBorder: '#F5D08A',
+  confirmBg: '#FFFBF2',
+  doneChipBg: '#00A396',
+  doneBorder: '#BFEDE7',
+  doneChipBg2: '#F3FCFB',
+  white50: 'rgba(255,255,255,0.6)',
 } as const;
+
+export const FONT = {
+  family: "Inter, 'PingFang SC', 'Noto Sans SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif",
+} as const;
+
+// 选中/未选中 按钮样式（原型的 sel()）
+export function sel(on: boolean): React.CSSProperties {
+  return on
+    ? { background: C.surfaceBlue, color: C.primaryInk, borderColor: C.primary }
+    : { background: C.white, color: C.navy, borderColor: C.border };
+}
