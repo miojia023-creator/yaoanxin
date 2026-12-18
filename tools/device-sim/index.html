@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>安心胶囊模拟器</title>
+<style>
+  :root { --navy:#0B2D5E; --primary:#0A6CDB; --danger:#D92D20; --done:#00A396; --amber:#F5A524; --surface:#F4F7FB; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"PingFang SC","Noto Sans SC",sans-serif; color:var(--navy); background:#EEF2F7; }
+  .wrap { max-width:420px; margin:24px auto; padding:0 16px; }
+  h1 { font-size:20px; margin:0 0 2px; }
+  .sub { font-size:13px; color:#5B6B82; margin-bottom:16px; }
+  .capsule { background:#0B2D5E; border-radius:28px; padding:24px 20px; color:#fff; text-align:center; }
+  .led { width:72px; height:72px; border-radius:50%; margin:0 auto 12px; box-shadow:0 0 0 8px rgba(255,255,255,0.08); }
+  .screen { font-size:18px; font-weight:700; line-height:1.4; min-height:52px; }
+  .voice { font-size:14px; color:#B9C7E0; margin-top:8px; min-height:20px; }
+  .state { display:inline-block; margin-top:10px; font-size:12px; font-weight:700; padding:3px 10px; border-radius:999px; background:rgba(255,255,255,0.12); color:#E3EAF6; }
+  .battery { margin-top:10px; font-size:14px; color:#E3EAF6; }
+  .panel { background:#fff; border-radius:20px; padding:16px; margin-top:16px; }
+  .panel h2 { font-size:15px; margin:0 0 10px; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; }
+  button { font:inherit; font-weight:700; border:2px solid var(--navy); background:#fff; color:var(--navy); border-radius:12px; padding:10px 14px; cursor:pointer; min-height:44px; }
+  button.primary { background:var(--primary); border-color:var(--primary); color:#fff; }
+  button.danger { background:var(--danger); border-color:var(--danger); color:#fff; }
+  .log { margin-top:12px; font-size:12px; color:#4A5A72; max-height:180px; overflow:auto; background:var(--surface); border-radius:12px; padding:10px; white-space:pre-wrap; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; padding:1px 7px; border-radius:6px; background:#EAF4FF; color:#0A5BC0; margin-left:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>安心胶囊 <span class="tag">模拟器 · 走与真机相同接口</span></h1>
+  <div class="sub">顺序分任务状态机 S0–S7 · 演示病例：晚时段 红(华法林) → 黄(二甲双胍)</div>
+
+  <div class="capsule">
+    <div class="led" id="led" style="background:#3A4560"></div>
+    <div class="screen" id="screen">待机 · 下次 21:30</div>
+    <div class="voice" id="voice"></div>
+    <div class="state" id="state">S0_IDLE</div>
+    <div class="battery" id="battery">电量 82% · 大约还能用 9 天</div>
+  </div>
+
+  <div class="panel">
+    <h2>操作</h2>
+    <div class="btns">
+      <button onclick="scan('red')">扫红色贴纸</button>
+      <button onclick="scan('yellow')">扫黄色贴纸</button>
+      <button onclick="scan('blue')">扫蓝色贴纸</button>
+      <button class="primary" onclick="confirm()">按确认</button>
+    </div>
+    <div class="btns" style="margin-top:8px">
+      <button onclick="lowBattery()">电量 16%</button>
+      <button onclick="offline()">断网</button>
+      <button onclick="online()">恢复联网补传</button>
+      <button class="danger" onclick="reset()">复位</button>
+    </div>
+    <div class="log" id="log">[12-18 18:00] 到点载入晚时段任务队列：红(华法林) → 黄(二甲双胍)\n</div>
+  </div>
+</div>
+
+<script>
+  const PAL = { red:'#E5484D', yellow:'#E2A500', blue:'#3E63DD', green:'#2F9E64', none:'#3A4560' };
+  const NAME = { red:'红色', yellow:'黄色', blue:'蓝色' };
+  // 晚时段队列（与 sub_tasks 对齐）
+  const QUEUE = [
+    { color:'red', drug:'华法林钠片', dose:'1 片' },
+    { color:'yellow', drug:'二甲双胍缓释片', dose:'1 片' },
+  ];
+  let idx = 0;            // 当前分任务下标
+  let state = 'S0_IDLE';  // 当前状态机
+  let battery = 82;
+  let offlineQueue = [];  // 断网本地队列
+  let isOffline = false;
+
+  const $ = (id) => document.getElementById(id);
+  const led = (c) => $('led').style.background = PAL[c] || PAL.none;
+  const say = (t) => { $('voice').textContent = t; };
+  const setState = (s) => { state = s; $('state').textContent = s; };
+  const log = (m) => { $('log').textContent += m + '\n'; $('log').scrollTop = $('log').scrollHeight; };
+  const emit = (type, payload) => {
+    const ev = { event_id:'ev_'+Date.now()+'_'+Math.random().toString(36).slice(2,7), ts:'2026-12-18T18:0'+idx+':00', fw_state:state, type, payload };
+    if (isOffline) { offlineQueue.push(ev); log('[断网] 事件入本地队列：'+type+'（'+offlineQueue.length+' 条待补传）'); }
+    else { log('[上报] '+type+' · '+JSON.stringify(payload)); post(ev); }
+  };
+  const post = (ev) => {
+    // 走与真机相同接口：POST /fn/device_events（此处为演示，跨域/鉴权由部署环境处理）
+    const WS='n1vhmn9n', APP='med';
+    fetch('/api/v1/workspaces/'+WS+'/apps/'+APP+'/fn/device_events', { method:'POST', credentials:'include', headers:{'content-type':'application/json'}, body:JSON.stringify({ device_id:'YAX-P1-0381', events:[ev] }) }).catch(()=>{});
+  };
+
+  function startSlot() {
+    idx = 0; setState('S3_TASK_WAIT_NFC'); led(QUEUE[idx].color);
+    $('screen').textContent = NAME[QUEUE[idx].color]+' ×'+QUEUE[idx].dose;
+    say('「妈妈，到时间吃药啦」'); emit('task_reminded', { sub_task_id:'st_evening_'+(idx+1) });
+  }
+  function scan(color) {
+    if (state === 'S0_IDLE') { startSlot(); scan(color); return; }
+    if (color === QUEUE[idx].color) {
+      setState('S4_TASK_WAIT_CONFIRM'); led(QUEUE[idx].color);
+      $('screen').textContent = QUEUE[idx].drug+' · 已扫对，按确认'; say('「吃 '+QUEUE[idx].dose+'」'); emit('nfc_verified', { sub_task_id:'st_evening_'+(idx+1) });
+    } else {
+      setState('S5_VERIFY_ERR'); $('screen').textContent = '扫错了'; say('「现在先吃'+NAME[QUEUE[idx].color]+'」');
+      emit('wrong_drug_blocked', { drug_id: color, sub_task_id:'st_evening_'+(idx+1) });
+      setTimeout(()=>{ setState('S3_TASK_WAIT_NFC'); led(QUEUE[idx].color); $('screen').textContent = NAME[QUEUE[idx].color]+' ×'+QUEUE[idx].dose; }, 3000);
+    }
+  }
+  function confirm() {
+    if (state !== 'S4_TASK_WAIT_CONFIRM') { say('先扫对当前颜色的贴纸'); return; }
+    emit('task_confirmed', { sub_task_id:'st_evening_'+(idx+1) });
+    idx += 1;
+    if (idx < QUEUE.length) { setState('S3_TASK_WAIT_NFC'); led(QUEUE[idx].color); $('screen').textContent = NAME[QUEUE[idx].color]+' ×'+QUEUE[idx].dose; say('「妈妈，到时间吃药啦」'); emit('task_reminded', { sub_task_id:'st_evening_'+(idx+1) }); }
+    else { setState('S7_SLOT_DONE'); led('green'); $('screen').textContent = '本顿已全部服完'; say('「真棒，都吃完了」'); emit('slot_completed', {}); setTimeout(()=>{ setState('S0_IDLE'); led('none'); $('screen').textContent = '待机 · 下次 21:30'; say(''); }, 3000); }
+  }
+  function lowBattery() { battery = 16; $('battery').textContent = '电量 16% · 大约还能用 1 天'; $('battery').style.color = '#F5A524'; emit('low_battery', { battery_pct:16 }); say('「电量不足，请插上充电线」'); }
+  function offline() { isOffline = true; log('[断网] 已断网，事件存本地队列（≥200 条）'); }
+  function online() { isOffline = false; log('[联网] 恢复联网，补传 '+offlineQueue.length+' 条事件'); const q = offlineQueue.slice(); offlineQueue = []; q.forEach((ev)=>post(ev)); }
+  function reset() { idx = 0; battery = 82; isOffline = false; offlineQueue = []; setState('S0_IDLE'); led('none'); $('screen').textContent = '待机 · 下次 21:30'; say(''); $('battery').textContent = '电量 82% · 大约还能用 9 天'; $('battery').style.color = ''; }
+  reset();
+</script>
+</body>
+</html>
