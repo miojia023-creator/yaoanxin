@@ -14,5 +14,8 @@
     "typecheck": "pnpm -r typecheck",
     "db:seed": "node packages/db/scripts/seed.mjs",
     "db:schema": "node packages/db/scripts/apply-schema.mjs"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.16"
   }
 }
