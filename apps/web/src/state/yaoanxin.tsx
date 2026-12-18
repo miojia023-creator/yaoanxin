@@ -26,6 +26,7 @@ import {
   type ColorId,
   type SlotId,
 } from '@yaoanxin/contracts';
+import { api } from '../lib/api';
 
 export type Mode = 'family' | 'self';
 export type Tab = 'today' | 'plan' | 'report' | 'settings';
@@ -81,6 +82,9 @@ export interface State {
   report: boolean;
   logFilter: LogFilter;
   extraLogs: LogEntry[];
+  // 后端联调：来自 /fn/today 的分任务状态与设备电量（键为 drugId@slot）
+  remoteStatuses: Record<string, string> | null;
+  remoteBattery: number | null;
 }
 
 type LogEntry = { t: string; drug: string; color: ColorId; type: string; ev: string; short: string; detail?: string; src: string };
@@ -120,6 +124,8 @@ function fresh(): Partial<State> {
     report: false,
     logFilter: 'all',
     extraLogs: [],
+    remoteStatuses: null,
+    remoteBattery: null,
   };
 }
 
@@ -166,11 +172,16 @@ export function deriveVals(s: State) {
   const statusOf = (d: Drug, slot: SlotId): { s: string; t?: string } => {
     const k = d.id + '@' + slot;
     if (d.isNew) return { s: 'new' };
-    if (k === 'd_warf@evening') {
-      if (!s.alert) return { s: 'taken', t: '18:07' };
-      return s.resolved === 'skipped' ? { s: 'skipped' } : { s: 'overdue' };
+    // 演示告警态优先
+    if (s.alert) {
+      if (k === 'd_warf@evening') return s.resolved === 'skipped' ? { s: 'skipped' } : { s: 'overdue' };
+      if (k === 'd_met@evening') return s.resolved === 'skipped' ? { s: 'current' } : { s: 'queued' };
     }
-    if (k === 'd_met@evening') return !s.alert || s.resolved === 'skipped' ? { s: 'current' } : { s: 'queued' };
+    // 后端联调状态（来自 /fn/today）
+    if (s.remoteStatuses && s.remoteStatuses[k]) return { s: s.remoteStatuses[k] };
+    // 种子基线
+    if (k === 'd_warf@evening') return { s: 'taken', t: '18:07' };
+    if (k === 'd_met@evening') return { s: 'current' };
     return BASE[k] || { s: 'pending' };
   };
 
@@ -245,7 +256,7 @@ export function deriveVals(s: State) {
   }
 
   // 安心胶囊
-  const bat = s.battery;
+  const bat = s.remoteBattery ?? s.battery;
   const low = bat < 20;
   let fwText = '';
   let fwKey = '';
@@ -639,6 +650,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (demo) applyDemo(demo as DemoId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 后端联调：拉取 /fn/today 覆盖分任务状态与设备电量；本地无后端时回退种子
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .today()
+      .then((d: { sub_tasks?: { drug_id: string; slot: string; status: string }[]; device?: { battery_pct?: number } }) => {
+        if (cancelled || !d) return;
+        const statuses: Record<string, string> = {};
+        for (const st of d.sub_tasks || []) {
+          if (st.drug_id && st.slot) statuses[st.drug_id + '@' + st.slot] = st.status;
+        }
+        set({ remoteStatuses: statuses, remoteBattery: d.device?.battery_pct ?? null });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [set]);
 
   const clearTimer = (k: string) => { if (timers.current[k]) { clearTimeout(timers.current[k] as ReturnType<typeof setTimeout>); clearInterval(timers.current[k] as ReturnType<typeof setInterval>); timers.current[k] = undefined; } };
 
