@@ -1,0 +1,18 @@
+{
+  "name": "yaoanxin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "药安心 · 居家慢病老人服药软硬件 + AI 生态（Atomhouse 原生）",
+  "packageManager": "pnpm@11.17.0",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @yaoanxin/web dev",
+    "build": "pnpm --filter @yaoanxin/web build",
+    "preview": "pnpm --filter @yaoanxin/web preview",
+    "typecheck": "pnpm -r typecheck",
+    "db:seed": "node packages/db/scripts/seed.mjs",
+    "db:schema": "node packages/db/scripts/apply-schema.mjs"
+  }
+}

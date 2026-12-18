@@ -1,0 +1,15 @@
+{
+  "name": "药安心",
+  "short_name": "药安心",
+  "description": "安心胶囊 + AI 的居家服药助手（PWA）",
+  "theme_color": "#0A6CDB",
+  "background_color": "#FFFFFF",
+  "display": "standalone",
+  "start_url": "/",
+  "lang": "zh-Hans",
+  "icons": [
+    { "src": "/icons/app-icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/app-icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@yaoanxin/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/schema.ts",
+  "types": "./src/schema.ts",
+  "scripts": {
+    "schema": "node scripts/apply-schema.mjs",
+    "seed": "node scripts/seed.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@yaoanxin/contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
+}

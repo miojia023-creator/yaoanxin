@@ -1,0 +1,168 @@
+{
+  "tables": [
+    {
+      "name": "patients",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "name", "type": "VARCHAR", "nullable": false },
+        { "name": "sex", "type": "VARCHAR", "nullable": false },
+        { "name": "age", "type": "INTEGER", "nullable": false },
+        { "name": "conditions", "type": "VARCHAR", "nullable": false },
+        { "name": "e_gfr", "type": "INTEGER", "nullable": false },
+        { "name": "latest_inr", "type": "VARCHAR", "nullable": false },
+        { "name": "call_name", "type": "VARCHAR", "nullable": false }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "members",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "role", "type": "VARCHAR", "nullable": false },
+        { "name": "push_subscription", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "devices",
+      "columns": [
+        { "name": "device_id", "type": "VARCHAR", "nullable": false },
+        { "name": "name", "type": "VARCHAR", "nullable": false },
+        { "name": "online", "type": "BOOLEAN", "nullable": false },
+        { "name": "battery_pct", "type": "INTEGER", "nullable": false },
+        { "name": "charging", "type": "BOOLEAN", "nullable": false },
+        { "name": "eta_days", "type": "INTEGER" },
+        { "name": "fw_state", "type": "VARCHAR" },
+        { "name": "led_color", "type": "VARCHAR" },
+        { "name": "current_sub_task_id", "type": "VARCHAR" },
+        { "name": "plan_version", "type": "INTEGER" },
+        { "name": "device_key", "type": "VARCHAR" },
+        { "name": "firmware", "type": "VARCHAR" },
+        { "name": "last_heartbeat", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["device_id"]
+    },
+    {
+      "name": "device_settings",
+      "columns": [
+        { "name": "device_id", "type": "VARCHAR", "nullable": false },
+        { "name": "user_mode", "type": "VARCHAR", "nullable": false },
+        { "name": "call_name", "type": "VARCHAR", "nullable": false },
+        { "name": "voice", "type": "VARCHAR", "nullable": false },
+        { "name": "voice_asset_url", "type": "VARCHAR" },
+        { "name": "voice_text", "type": "VARCHAR" },
+        { "name": "volume", "type": "VARCHAR" },
+        { "name": "remind_min", "type": "INTEGER" },
+        { "name": "repeat_min", "type": "INTEGER" },
+        { "name": "notify_min", "type": "INTEGER" },
+        { "name": "font_scale", "type": "DOUBLE" }
+      ],
+      "primaryKey": ["device_id"]
+    },
+    {
+      "name": "drugs",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "short", "type": "VARCHAR" },
+        { "name": "name", "type": "VARCHAR", "nullable": false },
+        { "name": "spec", "type": "VARCHAR", "nullable": false },
+        { "name": "color_id", "type": "VARCHAR", "nullable": false },
+        { "name": "nfc_tag_id", "type": "VARCHAR" },
+        { "name": "tier", "type": "INTEGER", "nullable": false },
+        { "name": "drug_class", "type": "VARCHAR", "nullable": false },
+        { "name": "dose", "type": "DOUBLE", "nullable": false },
+        { "name": "schedule", "type": "VARCHAR", "nullable": false },
+        { "name": "source", "type": "VARCHAR", "nullable": false },
+        { "name": "barcode", "type": "VARCHAR" },
+        { "name": "needs_review", "type": "BOOLEAN", "nullable": false },
+        { "name": "ai_draft_label", "type": "VARCHAR" },
+        { "name": "interactions", "type": "VARCHAR" },
+        { "name": "status", "type": "VARCHAR", "nullable": false },
+        { "name": "stopped_at", "type": "VARCHAR" },
+        { "name": "color_cooldown_until", "type": "VARCHAR" },
+        { "name": "since", "type": "VARCHAR", "nullable": false },
+        { "name": "label", "type": "VARCHAR" },
+        { "name": "suggest", "type": "VARCHAR" },
+        { "name": "blocked", "type": "BOOLEAN" },
+        { "name": "scanned_at", "type": "VARCHAR" },
+        { "name": "adh", "type": "INTEGER" },
+        { "name": "is_new", "type": "BOOLEAN" },
+        { "name": "conflicts", "type": "VARCHAR" },
+        { "name": "course", "type": "VARCHAR" },
+        { "name": "note_kind", "type": "VARCHAR" },
+        { "name": "note", "type": "VARCHAR" },
+        { "name": "warn", "type": "BOOLEAN" }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "schedules",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "drug_id", "type": "VARCHAR", "nullable": false },
+        { "name": "slot", "type": "VARCHAR", "nullable": false },
+        { "name": "time", "type": "VARCHAR", "nullable": false },
+        { "name": "start_date", "type": "VARCHAR" },
+        { "name": "end_date", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "sub_tasks",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "task_date", "type": "VARCHAR", "nullable": false },
+        { "name": "slot", "type": "VARCHAR", "nullable": false },
+        { "name": "seq", "type": "INTEGER", "nullable": false },
+        { "name": "drug_id", "type": "VARCHAR", "nullable": false },
+        { "name": "dose", "type": "DOUBLE", "nullable": false },
+        { "name": "planned_at", "type": "VARCHAR", "nullable": false },
+        { "name": "status", "type": "VARCHAR", "nullable": false },
+        { "name": "reminded_at", "type": "VARCHAR" },
+        { "name": "verified_at", "type": "VARCHAR" },
+        { "name": "taken_at", "type": "VARCHAR" },
+        { "name": "escalated_at", "type": "VARCHAR" },
+        { "name": "skipped_by", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "events",
+      "columns": [
+        { "name": "event_id", "type": "VARCHAR", "nullable": false },
+        { "name": "device_id", "type": "VARCHAR", "nullable": false },
+        { "name": "ts", "type": "VARCHAR", "nullable": false },
+        { "name": "fw_state", "type": "VARCHAR" },
+        { "name": "type", "type": "VARCHAR", "nullable": false },
+        { "name": "payload", "type": "VARCHAR" },
+        { "name": "received_at", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["event_id"]
+    },
+    {
+      "name": "ai_runs",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "kind", "type": "VARCHAR", "nullable": false },
+        { "name": "input_snapshot", "type": "VARCHAR" },
+        { "name": "rule_hits", "type": "VARCHAR" },
+        { "name": "model_output", "type": "VARCHAR" },
+        { "name": "validation_passed", "type": "BOOLEAN" },
+        { "name": "created_at", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["id"]
+    },
+    {
+      "name": "care_plans",
+      "columns": [
+        { "name": "id", "type": "VARCHAR", "nullable": false },
+        { "name": "trigger_drug_id", "type": "VARCHAR", "nullable": false },
+        { "name": "watch_drug_ids", "type": "VARCHAR" },
+        { "name": "notify_min", "type": "INTEGER" },
+        { "name": "extra_checks", "type": "VARCHAR" },
+        { "name": "ends_at", "type": "VARCHAR" }
+      ],
+      "primaryKey": ["id"]
+    }
+  ]
+}
