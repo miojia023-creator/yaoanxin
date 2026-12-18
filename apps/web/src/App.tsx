@@ -20,7 +20,7 @@ function DemoBar() {
         ))}
       </div>
       <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.badgeFg, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-        <input type="checkbox" checked={vals.dev} onChange={act.toggleDev} style={{ width: 16, height: 16, accentColor: C.mint }} />
+        <input type="checkbox" checked={vals.dev} onChange={act.toggleDev} style={{ width: 16, height: 16, margin: 0, accentColor: C.mint }} />
         显示联调字段
       </label>
     </div>
