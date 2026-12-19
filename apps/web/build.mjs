@@ -12,7 +12,12 @@ await build({
   configFile: false,
   root,
   base: '',
-  resolve: { alias: { '@': path.resolve(root, 'src') } },
+  resolve: {
+    alias: {
+      '@': path.resolve(root, 'src'),
+      '@yaoanxin/rules': path.resolve(root, '../../packages/rules/src/index.ts'),
+    },
+  },
   build: { outDir: 'dist' },
   logLevel: 'info',
 });

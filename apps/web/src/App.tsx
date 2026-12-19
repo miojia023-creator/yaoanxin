@@ -51,7 +51,7 @@ function SideNav() {
         {item('report', '报告', <IconReport size={24} />)}
         {item('settings', '设置', <IconSettings size={24} />)}
       </nav>
-      <button type="button" onClick={act.openAdd} style={{ border: 0, font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: '16px 14px', borderRadius: 16, minHeight: 56 }}>
+      <button type="button" onClick={() => act.openAdd()} style={{ border: 0, font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: '16px 14px', borderRadius: 16, minHeight: 56 }}>
         <IconScan size={22} />
         扫码录药
       </button>
@@ -107,7 +107,7 @@ function BottomTabs() {
 function ScanFab() {
   const { act } = useApp();
   return (
-    <button type="button" onClick={act.openAdd} style={{ position: 'fixed', right: 18, bottom: 92, zIndex: 31, border: 0, font: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: '15px 20px', borderRadius: 999, boxShadow: C.fabShadow, minHeight: 56 }}>
+    <button type="button" onClick={() => act.openAdd()} style={{ position: 'fixed', right: 18, bottom: 92, zIndex: 31, border: 0, font: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8, background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: '15px 20px', borderRadius: 999, boxShadow: C.fabShadow, minHeight: 56 }}>
       <IconScan size={22} />
       扫码录药
     </button>

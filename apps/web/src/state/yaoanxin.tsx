@@ -27,6 +27,7 @@ import {
   type SlotId,
 } from '@yaoanxin/contracts';
 import { api } from '../lib/api';
+import { DEMO_CATEGORIES } from '@yaoanxin/rules';
 
 export type Mode = 'family' | 'self';
 export type Tab = 'today' | 'plan' | 'report' | 'settings';
@@ -71,6 +72,9 @@ export interface State {
   addMode: 'scan' | 'manual';
   scanIdx: number;
   scanned: BarcodeEntry | null;
+  scannedCode: string | null;
+  scanMissed: boolean;
+  addCategory: string | null;
   addName: string;
   addDose: number;
   addFreq: string;
@@ -113,6 +117,9 @@ function fresh(): Partial<State> {
     addMode: 'scan',
     scanIdx: 0,
     scanned: null,
+    scannedCode: null,
+    scanMissed: false,
+    addCategory: null,
     addName: '',
     addDose: 1,
     addFreq: 'qd_m',
@@ -382,6 +389,7 @@ export function deriveVals(s: State) {
     stepNo, p1: '#0A6CDB', p2: stepNo >= 2 ? '#0A6CDB' : '#E1E8F2', p3: stepNo >= 3 ? '#0A6CDB' : '#E1E8F2',
     isScan: step === 'scan', isConfirm: step === 'confirm', isThinking: step === 'thinking', isResult: step === 'result' && !!rd,
     fromScan: s.addMode === 'scan' && !!s.scanned, isManual: s.addMode === 'manual',
+    scanMissed: s.scanMissed, scannedCode: s.scannedCode, categories: DEMO_CATEGORIES,
     code: s.scanned ? s.scanned.code : peek?.code || '', scanHint: '正在识别…',
     name: s.addName, specFull: s.scanned ? s.scanned.specFull : '', label: s.scanned ? s.scanned.label : '', r,
     doses: [0.5, 1, 2].map((v) => ({ label: DOSE_KEY(v), half: v === 0.5, on: s.addDose === v })),
@@ -574,9 +582,11 @@ interface Ctx {
     askStopFromEdit: () => void;
     confirmStop: () => void;
     cancelStop: () => void;
-    openAdd: () => void;
+    openAdd: (opts?: { simulate?: boolean }) => void;
     recognize: () => void;
     manualAdd: () => void;
+    onBarcodeDetected: (code: string) => void;
+    onManualCategory: (id: string) => void;
     submitAdd: () => void;
     editNew: () => void;
     closeSheet: () => void;
@@ -739,7 +749,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (id === 'report') Object.assign(base, { tab: 'report', report: true });
     if (id === 'settings') Object.assign(base, { tab: 'settings' });
     set(base);
-    if (id === 'scan') openAdd();
+    if (id === 'scan') openAdd({ simulate: true });
     if (id === 'add') {
       const b = barcodes[0];
       set({ sheet: 'add', addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addFreq: b.freq, scanIdx: 1, addResultId: null });
@@ -749,11 +759,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [set]);
 
   // ---------- 扫码录药 ----------
-  const openAdd = useCallback(() => {
+  const openAdd = useCallback((opts?: { simulate?: boolean }) => {
     clearTimer('st'); clearTimer('at');
-    const i = stateRef.current.scanIdx;
-    set({ sheet: 'add', addStep: 'scan', addMode: 'scan', scanIdx: i, scanned: null, addName: '', addDose: 1, addFreq: 'qd_m', addResultId: null, addMeta: null });
-    timers.current.st = setTimeout(() => recognize(), 2600);
+    set({ sheet: 'add', addStep: 'scan', addMode: 'scan', scanIdx: 0, scanned: null, scannedCode: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addFreq: 'qd_m', addResultId: null, addMeta: null });
+    if (opts?.simulate) timers.current.st = setTimeout(() => recognize(), 2600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set]);
 
@@ -765,9 +774,46 @@ export function AppProvider({ children }: { children: ReactNode }) {
     set({ addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addFreq: b.freq, scanIdx: s.scanIdx + 1 });
   }, [set]);
 
-  const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, addName: '', addDose: 1, addFreq: 'qd_m' }); }, [set]);
+  // 真实相机识别到条码 → 查真实数据库（barcode_lookup）；未命中 → 手动选类别
+  const onBarcodeDetected = useCallback((code: string) => {
+    const s = stateRef.current;
+    if (s.sheet !== 'add' || s.addStep !== 'scan') return;
+    api
+      .barcodeLookup(code)
+      .then((d: { ok?: boolean; name?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown }) => {
+        const cur = stateRef.current;
+        if (cur.sheet !== 'add' || cur.addStep !== 'scan') return;
+        if (d && d.ok && d.name) {
+          set({
+            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addDose: (d.dose ?? 1) as number, addFreq: d.freq ?? 'qd_m',
+            addMeta: { fromBarcode: true, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo },
+          });
+        } else {
+          set({ scanMissed: true, scannedCode: code });
+        }
+      })
+      .catch(() => set({ scanMissed: true }));
+  }, [set]);
 
-  const aiStepsFor = (s: State) => {
+  // 手动选类别（demo 5 大类）→ 确认
+  const onManualCategory = useCallback((id: string) => {
+    const cat = DEMO_CATEGORIES.find((c) => c.id === id);
+    if (!cat) return;
+    set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: id, addName: cat.name, addDose: 1, addFreq: 'qd_m', addMeta: { demoCategory: cat } });
+  }, [set]);
+
+  const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addFreq: 'qd_m' }); }, [set]);
+
+  const aiStepsFor = (s: State): [string, string][] => {
+    if (s.addCategory) {
+      const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
+      if (cat) {
+        const steps: [string, string][] = [['识别药品', cat.name + ' · ' + cat.timing]];
+        for (const sp of cat.spacing) steps.push(['检查间隔', '需与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时']);
+        steps.push(['安排时间', cat.slot + ' ' + cat.time + ' · ' + cat.reason]);
+        return steps;
+      }
+    }
     const b = barcodes.find((x) => x.name === s.addName.trim());
     if (b && s.addFreq === b.freq) return b.ai as [string, string][];
     return fallbackAiSteps(s);
@@ -791,25 +837,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const finishAdd = useCallback(() => {
     const s = stateRef.current;
     const name = s.addName.trim() || '新药';
+    const cat = s.addCategory ? DEMO_CATEGORIES.find((c) => c.id === s.addCategory) : null;
     const b = s.scanned && s.scanned.name === name ? s.scanned : barcodes.find((x) => x.name === name);
     const freq = FREQS.find((f) => f.id === s.addFreq) || FREQS[0];
-    const schedule: { slot: SlotId; time: string }[] = freq.slots.map((id) => ({ slot: id, time: SLOTS.find((x) => x.id === id)!.def }));
+    const schedule: { slot: SlotId; time: string }[] = cat
+      ? [{ slot: cat.slot, time: cat.time }]
+      : freq.slots.map((id) => ({ slot: id, time: SLOTS.find((x) => x.id === id)!.def }));
     const mb = b && s.addFreq === b.freq ? b : null;
     const pc = pickColor();
-    const tier = b ? b.tier : 2;
+    const tier = b ? b.tier : cat ? 3 : 2;
     const drug: Drug = {
-      id: 'd_new_' + Date.now(), name, short: b ? b.short : name.slice(0, 4), spec: b ? b.spec : '', colorId: pc.id, tier, drugClass: b ? b.cls : '常规用药',
-      dose: s.addDose as 0.5 | 1 | 2, schedule, source: s.addMode === 'scan' ? 'app_barcode' : 'app_manual', barcode: b ? b.code : '',
+      id: 'd_new_' + Date.now(), name, short: cat ? cat.name : b ? b.short : name.slice(0, 4), spec: b ? b.spec : cat ? cat.timing : '', colorId: pc.id, tier, drugClass: b ? b.cls : cat ? cat.name : '常规用药',
+      dose: s.addDose as 0.5 | 1 | 2, schedule, source: s.addMode === 'scan' ? 'app_barcode' : 'app_manual', barcode: b ? b.code : s.scannedCode ?? '',
       needsReview: false, status: 'active', since: '2026-12-18', isNew: true, adh: null,
       course: b && b.course ? b.course : undefined, noteKind: b && b.noteKind ? b.noteKind : undefined, conflicts: b && b.conflicts ? b.conflicts : [],
     };
     const steps = aiStepsFor(s);
-    const meta = {
-      coolNote: pc.note, note: b ? b.note : 'AI 没有发现高危特征，按常规药处理：漏吃不会强提醒，汇总到晚间摘要。', warn: b ? b.warn : false,
-      before: mb ? mb.before : '单独设 ' + freq.slots.length + ' 个提醒', after: mb ? mb.after : '并入已有时段，不新增提醒',
-      why: (b && b.conflicts && b.conflicts.length > 2 ? steps.slice(-2) : steps).map((x) => x[1]),
-      conflicts: b && b.conflicts ? b.conflicts : [], todo: b && b.todo ? b.todo : [], severe: !!(b && b.severe), course: b && b.course ? b.course : null,
-    };
+    const meta = cat
+      ? {
+          coolNote: pc.note, note: cat.reason, warn: false,
+          before: '按「' + cat.timing + '」单独设提醒', after: cat.slot + ' ' + cat.time,
+          why: cat.spacing.map((sp) => '与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时'),
+          conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
+        }
+      : {
+          coolNote: pc.note, note: b ? b.note : 'AI 没有发现高危特征，按常规药处理：漏吃不会强提醒，汇总到晚间摘要。', warn: b ? b.warn : false,
+          before: mb ? mb.before : '单独设 ' + freq.slots.length + ' 个提醒', after: mb ? mb.after : '并入已有时段，不新增提醒',
+          why: (b && b.conflicts && b.conflicts.length > 2 ? steps.slice(-2) : steps).map((x) => x[1]),
+          conflicts: b && b.conflicts ? b.conflicts : [], todo: b && b.todo ? b.todo : [], severe: !!(b && b.severe), course: b && b.course ? b.course : null,
+        };
     set({ drugs: s.drugs.concat([drug]), addStep: 'result', addResultId: drug.id, addMeta: meta, planVer: s.planVer + 1 });
     addLog({ drug: name, color: pc.id, type: 'plan', ev: '新增', short: (s.addMode === 'scan' ? 'App 扫码录入' : 'App 手动录入') + '，已同步安心胶囊', src: 'App' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -925,7 +981,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleSlot: (id) => set({ openSlot: stateRef.current.openSlot === id ? null : id }),
     openEdit, saveEdit, holdDrug, allowDrug, askStopFromEdit, confirmStop,
     cancelStop: () => set({ stopId: null }),
-    openAdd, recognize, manualAdd, submitAdd,
+    openAdd, recognize, manualAdd, onBarcodeDetected, onManualCategory, submitAdd,
     editNew: () => { const id = stateRef.current.addResultId; if (id) openEdit(id); },
     closeSheet: () => { clearTimer('st'); clearTimer('at'); clearTimer('aiT'); set({ sheet: null }); },
     toggleRec, onFile,

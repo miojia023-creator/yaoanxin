@@ -97,6 +97,7 @@ export function scheduleDrug(
   patient: Patient,
   opts?: { course?: { days: number; start: string; end: string }; barcode?: string },
 ): AiScheduleResult {
+  void spec; void dose; // 保留在契约签名中（AiProvider 入参），本函数用 freq 定时段、剂量不改
   const tier = TIER[drugName] ?? 2;
   const currentNames = currentDrugs.map((d) => d.name);
 

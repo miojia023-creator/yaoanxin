@@ -17,6 +17,9 @@ importers:
       '@yaoanxin/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@yaoanxin/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
       '@zxing/browser':
         specifier: ^0.1.5
         version: 0.1.5(@zxing/library@0.21.3)

@@ -80,7 +80,7 @@ export function Plan() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0, paddingTop: vals.sideTop }}>
         {vals.wide && (
-          <button type="button" onClick={act.openAdd} style={{ border: 0, font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, background: C.primary, color: C.white, fontWeight: 700, fontSize: 18, padding: 18, borderRadius: 18, minHeight: 60 }}>
+          <button type="button" onClick={() => act.openAdd()} style={{ border: 0, font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, background: C.primary, color: C.white, fontWeight: 700, fontSize: 18, padding: 18, borderRadius: 18, minHeight: 60 }}>
             <IconScan size={22} />
             扫码录药
           </button>

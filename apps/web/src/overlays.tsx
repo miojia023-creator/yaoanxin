@@ -1,13 +1,7 @@
 import { useApp } from './state/yaoanxin';
 import { C } from './lib/tokens';
 import { IconAlert, IconCheck, IconClose, Mascot } from './ui';
-
-function BarcodeBars() {
-  const widths = [4, 2, 6, 2, 4, 2, 6, 3, 2, 5, 2, 4, 2, 6, 2, 3, 5, 2, 4, 2, 6, 2, 4, 3, 6];
-  let x = 0;
-  const rects = widths.map((w, i) => { const r = <rect key={i} x={x} y="0" width={w} height="52" />; x += w + 3; return r; });
-  return <svg width="168" height="62" viewBox="0 0 168 62" aria-hidden="true"><g fill="#0B2D5E">{rects}</g></svg>;
-}
+import { BarcodeScanner } from './components/BarcodeScanner';
 
 function HighRiskAlertDialog() {
   const { vals, act } = useApp();
@@ -146,22 +140,33 @@ function AddDrugSheet() {
         {a.isScan && (
           <>
             <div style={{ flex: '1 1 auto', overflow: 'auto', padding: '18px 22px 20px', display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <button type="button" onClick={act.recognize} aria-label="拍照识别条形码" style={{ border: 0, font: 'inherit', cursor: 'pointer', position: 'relative', height: 300, borderRadius: 24, background: C.scanDark, overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 0 }}>
-                <div style={{ width: 232, height: 128, background: C.scanBarcodeBg, borderRadius: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 6, transform: 'rotate(-3deg)', opacity: 0.9 }}>
-                  <BarcodeBars />
-                  <div style={{ fontSize: 13, letterSpacing: '0.18em', color: C.navy, fontFamily: 'Inter, monospace' }}>{a.code}</div>
-                </div>
-                <span style={{ position: 'absolute', left: 36, top: 54, width: 40, height: 40, borderLeft: `4px solid ${C.white}`, borderTop: `4px solid ${C.white}`, borderRadius: '10px 0 0 0' }} />
-                <span style={{ position: 'absolute', right: 36, top: 54, width: 40, height: 40, borderRight: `4px solid ${C.white}`, borderTop: `4px solid ${C.white}`, borderRadius: '0 10px 0 0' }} />
-                <span style={{ position: 'absolute', left: 36, bottom: 54, width: 40, height: 40, borderLeft: `4px solid ${C.white}`, borderBottom: `4px solid ${C.white}`, borderRadius: '0 0 0 10px' }} />
-                <span style={{ position: 'absolute', right: 36, bottom: 54, width: 40, height: 40, borderRight: `4px solid ${C.white}`, borderBottom: `4px solid ${C.white}`, borderRadius: '0 0 10px 0' }} />
-                <span style={{ position: 'absolute', left: 48, right: 48, top: 150, height: 3, background: C.lightBulb, boxShadow: `0 0 12px ${C.lightBulb}`, borderRadius: 2 }} />
-                <span style={{ position: 'absolute', left: 0, right: 0, bottom: 16, textAlign: 'center', color: C.white, fontSize: 16, fontWeight: 600 }}>{a.scanHint}</span>
-              </button>
-              <div style={{ fontSize: 17, color: C.ink2, textAlign: 'center' }}>把药品包装上的条形码放进框里，会自动识别</div>
+              {!a.scanMissed ? (
+                <>
+                  <BarcodeScanner active onDetect={act.onBarcodeDetected} />
+                  <div style={{ fontSize: 17, color: C.ink2, textAlign: 'center' }}>把药品包装上的条形码放进框里，会自动识别</div>
+                </>
+              ) : (
+                <>
+                  <div style={{ background: C.warnBg, borderRadius: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ fontSize: 19, fontWeight: 800 }}>没识别出这个条形码</div>
+                    <div style={{ fontSize: 15, color: C.ink2 }}>条码 {a.scannedCode || ''} 不在药品库里。手动选择这类药，AI 会按类别排班。</div>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ fontSize: 18, fontWeight: 800 }}>选择药品类别</div>
+                    {a.categories.map((cat: { id: string; name: string; timing: string }) => (
+                      <button key={cat.id} type="button" onClick={() => act.onManualCategory(cat.id)} style={{ font: 'inherit', cursor: 'pointer', textAlign: 'left', border: `2px solid ${C.border}`, background: C.white, borderRadius: 16, padding: '14px 16px', minHeight: 58, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <span style={{ fontSize: 17, fontWeight: 700 }}>{cat.name}</span>
+                        <span style={{ fontSize: 14, color: C.ink3 }}>{cat.timing}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 22px 18px', borderTop: `1px solid ${C.line}` }}>
-              <button type="button" onClick={act.recognize} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 18, padding: 16, borderRadius: 16, minHeight: 58 }}>拍照识别</button>
+              {!a.scanMissed && (
+                <button type="button" onClick={() => act.set({ scanMissed: true })} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.surface, color: C.primaryInk, fontWeight: 700, fontSize: 16, padding: 12, borderRadius: 14, minHeight: 50 }}>识别不了？手动选择类别</button>
+              )}
               <button type="button" onClick={act.manualAdd} style={{ border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer', color: C.primaryInk, fontWeight: 700, fontSize: 16, padding: 10, minHeight: 46 }}>条形码看不清？手动输入药名</button>
             </div>
           </>

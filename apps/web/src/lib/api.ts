@@ -44,4 +44,6 @@ export const api = {
   heartbeat: (payload: unknown) => post('/fn/device_heartbeat', payload),
   stopDrug: (drugId: string) => post('/fn/drug_stop', { drug_id: drugId }),
   skipTask: (subTaskId: string) => post('/fn/subtask_skip', { sub_task_id: subTaskId }),
+  barcodeLookup: (code: string) => get('/fn/barcode_lookup', { code }),
+  aiSchedule: (payload: Record<string, unknown>) => post('/fn/ai_schedule', payload),
 };
