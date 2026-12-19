@@ -42,7 +42,7 @@ function SideNav() {
   return (
     <aside style={{ flex: '0 0 264px', boxSizing: 'border-box', background: C.white, borderRight: `1px solid ${C.line}`, padding: '28px 18px', display: 'flex', flexDirection: 'column', gap: 28 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}>
-        <Mascot size={48} />
+        <Mascot size={48} height={57} />
         <div style={{ fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif", fontWeight: 900, fontSize: 26, letterSpacing: '0.04em', color: C.navy }}>药安心</div>
       </div>
       <nav aria-label="主导航" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -71,7 +71,7 @@ function TopBar() {
   return (
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 20px', background: C.white }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <Mascot size={37} />
+        <Mascot size={37} height={44} />
         <div style={{ fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif", fontWeight: 900, fontSize: 22, letterSpacing: '0.04em' }}>药安心</div>
       </div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: vals.hw.chipBg, borderRadius: 999, padding: '7px 12px', fontSize: 15, fontWeight: 700, color: vals.hw.batFg }}>
@@ -116,8 +116,11 @@ function ScanFab() {
 
 function Shell() {
   const { vals } = useApp();
+  const frame = vals.narrow
+    ? { marginTop: 24, height: 844, transform: 'translateZ(0)', borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' as const }
+    : {};
   return (
-    <div style={{ fontFamily: FONT.family, color: C.navy, background: C.white, lineHeight: 1.5, minHeight: 844, position: 'relative' }}>
+    <div style={{ fontFamily: FONT.family, color: C.navy, background: C.white, lineHeight: 1.5, minHeight: 844, position: 'relative', ...frame }}>
       <DemoBar />
       <div style={{ display: 'flex', flexDirection: vals.shellDir as React.CSSProperties['flexDirection'], alignItems: 'stretch' }}>
         {vals.wide && <SideNav />}

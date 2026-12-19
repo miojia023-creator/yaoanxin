@@ -3,9 +3,10 @@ import type { CSSProperties, ReactNode } from 'react';
 
 type SvgProps = { size?: number; style?: CSSProperties; className?: string; strokeWidth?: string | number };
 
-export function Mascot({ size = 44, style }: { size?: number; style?: CSSProperties }) {
+export function Mascot({ size = 44, height, style }: { size?: number; height?: number; style?: CSSProperties }) {
+  const h = height ?? size * 1.2;
   return (
-    <svg width={size} height={size * 1.2} viewBox="0 0 100 120" role="img" aria-label="药安心吉祥物" style={style}>
+    <svg width={size} height={h} viewBox="0 0 100 120" role="img" aria-label="药安心吉祥物" style={style}>
       <g fill="none" stroke="#0B2D5E" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round">
         <path d="M75 56q10-4 12-15" />
         <path d="M62 94l7 13 9-6" />

@@ -215,7 +215,7 @@ function AddDrugSheet() {
         {a.isThinking && (
           <div style={{ flex: '1 1 auto', overflow: 'auto', padding: '18px 22px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <Mascot size={58} />
+              <Mascot size={58} height={70} />
               <div>
                 <div style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.3 }}>AI 正在为「{a.name}」排班</div>
                 <div style={{ fontSize: 15, color: C.ink3 }}>对照{vals.who}正在吃的 {a.existing} 种药和身体情况，找安全又省心的安排</div>
@@ -356,7 +356,7 @@ function ReportPreview() {
         <article style={{ background: C.white, borderRadius: 8, padding: '26px 20px 20px', display: 'flex', flexDirection: 'column', gap: 18, fontSize: '13.5px', color: C.navy, boxShadow: C.reportShadow }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 8, borderBottom: `2px solid ${C.navy}`, paddingBottom: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Mascot size={37} />
+              <Mascot size={37} height={44} />
               <div>
                 <div style={{ fontSize: 12, color: C.ink3 }}>药安心 · 居家服药记录报告</div>
                 <h2 style={{ margin: 0, fontSize: 22 }}>王秀兰　女　78 岁</h2>
