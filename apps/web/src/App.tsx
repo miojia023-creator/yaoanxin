@@ -75,7 +75,7 @@ function TopBar() {
         <div style={{ fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif", fontWeight: 900, fontSize: 22, letterSpacing: '0.04em' }}>药安心</div>
       </div>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: vals.hw.chipBg, borderRadius: 999, padding: '7px 12px', fontSize: 15, fontWeight: 700, color: vals.hw.batFg }}>
-        <Battery pct={Number(vals.hw.batText.replace('%', ''))} color={vals.hw.batFg === C.dangerInk ? C.danger : C.navy} />
+        <Battery pct={Number(vals.hw.batText.replace('%', '')) || 0} color={vals.hw.batFg === C.dangerInk ? C.danger : C.navy} />
         {vals.hw.batText}
       </div>
     </header>
@@ -116,13 +116,15 @@ function ScanFab() {
 
 function Shell() {
   const { vals } = useApp();
+  // 联调列表会增长，允许在原来的手机预览框内滚动，不移动底部导航。
+  const scrollable = vals.narrow && vals.edgeMode;
   const frame = vals.narrow
-    ? { marginTop: 24, height: 844, transform: 'translateZ(0)', borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' as const }
+    ? { ...(scrollable ? { display: 'flex', flexDirection: 'column' as const } : {}), marginTop: 24, height: 844, transform: 'translateZ(0)', borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' as const }
     : {};
   return (
     <div style={{ fontFamily: FONT.family, color: C.navy, background: C.white, lineHeight: 1.5, minHeight: 844, position: 'relative', ...frame }}>
       <DemoBar />
-      <div style={{ display: 'flex', flexDirection: vals.shellDir as React.CSSProperties['flexDirection'], alignItems: 'stretch' }}>
+      <div style={{ display: 'flex', ...(scrollable ? { overflowY: 'auto', scrollbarWidth: 'none' } as const : {}), flexDirection: vals.shellDir as React.CSSProperties['flexDirection'], alignItems: 'stretch' }}>
         {vals.wide && <SideNav />}
         {vals.narrow && <TopBar />}
         <main style={{ flex: '1 1 auto', minWidth: 0, boxSizing: 'border-box', padding: vals.mainPad, zoom: vals.zoom }}>
