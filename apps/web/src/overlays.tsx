@@ -413,7 +413,7 @@ function ReportPreview() {
             <button type="button" onClick={act.closeReport} style={{ border: `1px solid ${C.white50}`, background: 'transparent', color: C.white, font: 'inherit', cursor: 'pointer', fontWeight: 600, fontSize: 15, padding: '10px 16px', borderRadius: 12, minHeight: 44 }}>关闭</button>
           </div>
         </div>
-        <article style={{ background: C.white, borderRadius: 8, padding: '26px 20px 20px', display: 'flex', flexDirection: 'column', gap: 18, fontSize: '13.5px', color: C.navy, boxShadow: C.reportShadow }}>
+        <article id="report-print" style={{ background: C.white, borderRadius: 8, padding: '26px 20px 20px', display: 'flex', flexDirection: 'column', gap: 18, fontSize: '13.5px', color: C.navy, boxShadow: C.reportShadow }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 8, borderBottom: `2px solid ${C.navy}`, paddingBottom: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <Mascot size={37} height={44} />

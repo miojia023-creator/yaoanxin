@@ -1319,9 +1319,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [flash]);
 
   const printReport = useCallback(() => {
-    flash('已生成：药安心_王秀兰_复诊报告_20261218.pdf（演示）');
-    if (stateRef.current.report) { try { window.print(); } catch { /* noop */ } }
-  }, [flash]);
+    // 打开报告预览（若还没打开），再触发浏览器打印 → 可另存为 PDF
+    const doPrint = () => { try { window.print(); } catch { flash('当前浏览器不支持打印'); } };
+    if (!stateRef.current.report) {
+      set({ report: true });
+      timers.current.pt = setTimeout(doPrint, 200);
+    } else {
+      doPrint();
+    }
+  }, [set, flash]);
 
   const copyNote = useCallback(() => { set({ note: null }); flash('已复制，可以粘贴到微信发给医生'); }, [set, flash]);
 

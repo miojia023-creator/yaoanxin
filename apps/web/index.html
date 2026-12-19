@@ -10,6 +10,11 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="icon" href="icons/app-icon-192.png" />
     <link rel="apple-touch-icon" href="icons/app-icon-180.png" />
+    <style media="print">
+      body * { visibility: hidden !important; }
+      #report-print, #report-print * { visibility: visible !important; }
+      #report-print { position: absolute !important; inset: 0 !important; width: 100% !important; border-radius: 0 !important; box-shadow: none !important; padding: 12px !important; }
+    </style>
     <title>药安心</title>
   </head>
   <body>
