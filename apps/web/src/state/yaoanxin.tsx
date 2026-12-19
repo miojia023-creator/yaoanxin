@@ -702,6 +702,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
   }, [set]);
 
+  // 预热语音合成（iOS Safari 需先加载 voices，否则首次 speak 无声）
+  useEffect(() => {
+    if ('speechSynthesis' in window) {
+      speechSynthesis.getVoices();
+      const onVoices = () => speechSynthesis.getVoices();
+      speechSynthesis.addEventListener('voiceschanged', onVoices);
+      return () => speechSynthesis.removeEventListener('voiceschanged', onVoices);
+    }
+  }, []);
+
   // URL 参数直达 demo/tab/mode
   useEffect(() => {
     const q = new URLSearchParams(location.search);
@@ -1133,7 +1143,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       );
       if (stateRef.current.tab !== 'settings' || stateRef.current.voice !== 'record') { stopMic.current(false); return; }
       set({ recState: 'recording', recSec: 0 });
-    } catch { flash('无法录音，请检查麦克风权限或上传文件'); }
+    } catch (e) { flash(e instanceof Error ? e.message : '无法录音，请检查麦克风权限'); }
     finally { micPending.current = false; }
   }, [set, flash]);
 
@@ -1154,14 +1164,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const url = URL.createObjectURL(voiceBlobRef.current);
       const a = new Audio(url);
       a.onended = () => URL.revokeObjectURL(url);
-      a.play().catch(() => flash('无法播放录音'));
+      a.play().catch(() => flash('无法播放录音，请重录或换浏览器'));
       return;
     }
     try {
+      if (!('speechSynthesis' in window)) { flash('当前浏览器不支持语音合成'); return; }
       speechSynthesis.cancel();
+      const voices = speechSynthesis.getVoices();
+      const zh = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh'));
       const u = new SpeechSynthesisUtterance(preview);
       u.lang = 'zh-CN';
       u.rate = 0.9;
+      if (zh) u.voice = zh;
       speechSynthesis.speak(u);
     } catch { flash('试听：' + preview); }
   }, [flash]);
