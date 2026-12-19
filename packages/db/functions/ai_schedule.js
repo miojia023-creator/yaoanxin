@@ -1,7 +1,18 @@
 // AI 排班接口（/api/ai/schedule 的后端承载）：返回规则引擎的确定性结论 + 推理步骤。
 // 演示版硬编码 12 种药规则（与 packages/rules 一致）；接真模型后由 AI 模块同学替换为 streamObject 输出，仍过 validateSchedule 校验。
 function handler(req) {
-  const name = req.body?.drugName || req.body?.name || req.query?.drugName || '';
+  // 归一化药名：去掉末尾括号（如「降糖药（肠溶）」→「降糖药」），并做类别关键词回退
+  const raw = req.body?.drugName || req.body?.name || req.query?.drugName || '';
+  const CATEGORY_FALLBACK = [
+    ['降压', '降压药'],
+    ['降糖', '降糖药'],
+    ['胃', '胃药'],
+    ['钙', '钙片'],
+    ['铁', '铁剂'],
+  ];
+  let name = raw.replace(/[（(].*?[)）]$/, '').trim();
+  const ck = CATEGORY_FALLBACK.find(([kw]) => name.includes(kw));
+  if (ck) name = ck[1];
 
   const CASES = {
     左氧氟沙星片: {
@@ -70,6 +81,63 @@ function handler(req) {
         { title: '合并时段', detail: '并入中午 12:30，和钙D3 一起吃' },
       ],
       interactions: [{ level: '已解决', pair: '碳酸钙D3 + 维D3', detail: '维生素 D 帮助钙吸收，一起吃更好。', ai: '放在一起，中午 12:30。' }],
+      todo: [],
+    },
+    // demo 观众互动 5 大类（间隔约束即「相互作用」）
+    降压药: {
+      tier: 2,
+      schedule: [{ slot: 'morning', time: '07:00' }],
+      reasoningSteps: [
+        { title: '读懂药品', detail: '降压药，多数长效制剂推荐晨服' },
+        { title: '安排时间', detail: '晨起 07:00 空腹服用，配合早晨血压高峰' },
+      ],
+      interactions: [],
+      todo: [],
+    },
+    降糖药: {
+      tier: 1,
+      schedule: [{ slot: 'morning', time: '07:00' }],
+      reasoningSteps: [
+        { title: '读懂药品', detail: '降糖药（肠溶），需餐前 30 分钟服用' },
+        { title: '安排时间', detail: '早餐 07:30 前 30 分钟，即 07:00 服用，避免餐后高血糖' },
+      ],
+      interactions: [],
+      todo: [],
+    },
+    胃药: {
+      tier: 2,
+      schedule: [{ slot: 'morning', time: '07:00' }],
+      reasoningSteps: [
+        { title: '读懂药品', detail: '胃药（拉唑类），餐前 30 分钟抑制胃酸' },
+        { title: '检查间隔', detail: '与铁剂间隔 ≥2 小时（拉唑会降低铁吸收）' },
+        { title: '安排时间', detail: '07:00 餐前服用，与铁剂错开' },
+      ],
+      interactions: [{ level: '需注意', pair: '胃药（拉唑）+ 铁剂', detail: '拉唑类抑酸药会降低铁的吸收，需间隔 ≥2 小时。', ai: '胃药 07:00，铁剂 12:30，间隔 5.5 小时。' }],
+      todo: [],
+    },
+    钙片: {
+      tier: 3,
+      schedule: [{ slot: 'evening', time: '18:00' }],
+      reasoningSteps: [
+        { title: '读懂药品', detail: '钙片，随餐或餐后服用' },
+        { title: '检查间隔', detail: '与铁剂间隔 ≥2 小时（钙会抑制铁吸收）' },
+        { title: '安排时间', detail: '晚餐 18:00，与铁剂错开' },
+      ],
+      interactions: [{ level: '需注意', pair: '钙片 + 铁剂', detail: '钙会抑制铁的吸收，需间隔 ≥2 小时。', ai: '钙片 18:00，铁剂 12:30，间隔 5.5 小时。' }],
+      todo: [],
+    },
+    铁剂: {
+      tier: 2,
+      schedule: [{ slot: 'noon', time: '12:30' }],
+      reasoningSteps: [
+        { title: '读懂药品', detail: '铁剂，两餐之间服用吸收更好' },
+        { title: '检查间隔', detail: '与钙片、胃药（拉唑）均间隔 ≥2 小时，避免吸收干扰' },
+        { title: '安排时间', detail: '12:30 两餐之间，与 07:00 胃药、18:00 钙片都错开' },
+      ],
+      interactions: [
+        { level: '需注意', pair: '铁剂 + 钙片', detail: '钙会抑制铁的吸收，需间隔 ≥2 小时。', ai: '铁剂 12:30，钙片 18:00，间隔 5.5 小时。' },
+        { level: '需注意', pair: '铁剂 + 胃药（拉唑）', detail: '拉唑类抑酸药会降低铁的吸收，需间隔 ≥2 小时。', ai: '铁剂 12:30，胃药 07:00，间隔 5.5 小时。' },
+      ],
       todo: [],
     },
   };

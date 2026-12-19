@@ -930,16 +930,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const submitAdd = useCallback(() => {
     if (!stateRef.current.addName.trim()) { flash('请先填写药品名称'); return; }
-    clearTimer('at'); clearTimer('aiT');
-    set({ addStep: 'thinking', aiIdx: 0 });
-    const n = aiStepsFor(stateRef.current).length;
+    clearTimer('at'); clearTimer('aiT'); clearTimer('poll');
+    set({ addStep: 'thinking', aiIdx: 0, addMeta: { ...stateRef.current.addMeta, aiSteps: null } });
+
+    // 本地规则步骤动画作为占位（DeepSeek 返回或超时后才进结果）
+    const localSteps = aiStepsFor(stateRef.current);
     timers.current.aiT = setInterval(() => {
       const s = stateRef.current;
       if (s.addStep !== 'thinking') { clearTimer('aiT'); return; }
-      if (s.aiIdx < n) { set({ aiIdx: s.aiIdx + 1 }); return; }
-      clearTimer('aiT');
-      finishAdd();
+      if (s.aiIdx < localSteps.length) set({ aiIdx: s.aiIdx + 1 });
     }, 850);
+
+    let finished = false;
+    const complete = (aiSteps: [string, string][] | null) => {
+      if (finished) return;
+      finished = true;
+      clearTimer('at'); clearTimer('poll'); clearTimer('aiT');
+      set({ addMeta: { ...stateRef.current.addMeta, aiSteps } });
+      finishAdd();
+    };
+    const fallback = () => complete(localSteps);
+
+    // 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
+    api
+      .aiScheduleTask({ drugName: stateRef.current.addName, spec: '', freq: stateRef.current.addFreq, dose: stateRef.current.addDose })
+      .then((r: { task_id?: string }) => {
+        if (!r || !r.task_id) { fallback(); return; }
+        const taskId = r.task_id;
+        const poll = () => {
+          api
+            .taskStatus(taskId)
+            .then((st: { status?: string; result?: { reasoningSteps?: { title: string; detail: string }[] } }) => {
+              if (finished) return;
+              if (st.status === 'ok' || st.status === 'done' || st.status === 'failed' || st.status === 'error') {
+                const ds = st.result && Array.isArray(st.result.reasoningSteps) && st.result.reasoningSteps.length
+                  ? st.result.reasoningSteps.map((x) => [x.title, x.detail] as [string, string])
+                  : null;
+                complete(ds);
+              } else {
+                timers.current.poll = setTimeout(poll, 900);
+              }
+            })
+            .catch(fallback);
+        };
+        poll();
+      })
+      .catch(fallback);
+
+    timers.current.at = setTimeout(fallback, 15000); // 15s 超时保护
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set, flash]);
 
@@ -961,12 +999,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       needsReview: false, status: 'active', since: '2026-12-18', isNew: true, adh: null,
       course: b && b.course ? b.course : undefined, noteKind: b && b.noteKind ? b.noteKind : undefined, conflicts: b && b.conflicts ? b.conflicts : [],
     };
-    const steps = aiStepsFor(s);
+    const ds = (s.addMeta && s.addMeta.aiSteps) as [string, string][] | null | undefined;
+    const steps = ds && ds.length ? ds : aiStepsFor(s);
     const meta = cat
       ? {
           coolNote: pc.note, note: cat.reason, warn: false,
           before: '按「' + cat.timing + '」单独设提醒', after: cat.slot + ' ' + cat.time,
-          why: cat.spacing.map((sp) => '与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时'),
+          why: steps.map((x) => x[1]),
           conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
         }
       : {
