@@ -626,6 +626,7 @@ interface Ctx {
     closeSheet: () => void;
     toggleRec: () => void;
     onFile: (f: File | null) => void;
+    previewVoice: () => void;
     onName: (v: string) => void;
     onCallName: (v: string) => void;
     setWinIn: () => void;
@@ -733,6 +734,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const editing = useRef<Snapshot | null>(null);
   const stopMic = useRef<((save:boolean)=>void) | null>(null);
   const micPending = useRef(false);
+  const voiceBlobRef = useRef<Blob | null>(null);
 
   useEffect(()=>{
     if(!bridgeMode)return;
@@ -790,6 +792,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if(!blob || writing.current){
       set({recState:'idle'});
       flash(blob?'正在同步，请稍候':'录音中断，未上传');
+      return;
+    }
+    voiceBlobRef.current = blob; // 保存录音，供「试听」播放
+    if(!bridgeMode){
+      set({recState:name?'idle':'done',uploadName:name||'',syncAt:'18:43'});
+      flash('提示音已保存，可点「试听」播放');
       return;
     }
     writing.current=true;
@@ -937,33 +945,44 @@ export function AppProvider({ children }: { children: ReactNode }) {
     clearTimer('at'); clearTimer('aiT'); clearTimer('poll');
     set({ addStep: 'thinking', aiIdx: 0, addMeta: { ...stateRef.current.addMeta, aiSteps: null } });
 
-    // 本地规则步骤动画作为占位（DeepSeek 返回或超时后才进结果）
     const localSteps = aiStepsFor(stateRef.current);
-    timers.current.aiT = setInterval(() => {
-      const s = stateRef.current;
-      if (s.addStep !== 'thinking') { clearTimer('aiT'); return; }
-      if (s.aiIdx < localSteps.length) set({ aiIdx: s.aiIdx + 1 });
-    }, 850);
-
-    let finished = false;
+    const n = localSteps.length;
     const startedAt = Date.now();
-    const complete = (aiSteps: [string, string][] | null) => {
-      if (finished) return;
+    let finished = false;
+    let animDone = n === 0;
+    let aiDone = false;
+    let aiSteps: [string, string][] | null = null;
+
+    // 三者都满足才进结果：①步骤动画走完 ②DeepSeek 已回（或回退）③至少 2 秒
+    const maybeFinish = () => {
+      if (finished || !animDone || !aiDone) return;
       finished = true;
       clearTimer('at'); clearTimer('poll'); clearTimer('aiT');
       set({ addMeta: { ...stateRef.current.addMeta, aiSteps } });
-      // 保证至少 2 秒停留在「AI 排班中」，避免一闪而过
       const remaining = Math.max(0, 2000 - (Date.now() - startedAt));
       if (remaining > 0) timers.current.at = setTimeout(() => finishAdd(), remaining);
       else finishAdd();
     };
-    const fallback = () => complete(localSteps);
 
-    // 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
+    // ① 本地规则步骤动画（逐个点亮）
+    if (n > 0) {
+      timers.current.aiT = setInterval(() => {
+        const s = stateRef.current;
+        if (s.addStep !== 'thinking') { clearTimer('aiT'); return; }
+        if (s.aiIdx < n) { set({ aiIdx: s.aiIdx + 1 }); return; }
+        animDone = true;
+        clearTimer('aiT');
+        maybeFinish();
+      }, 850);
+    }
+
+    // ② 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
+    const setAi = (steps: [string, string][] | null) => { aiSteps = steps; aiDone = true; maybeFinish(); };
+
     api
       .aiScheduleTask({ drugName: stateRef.current.addName, spec: '', freq: stateRef.current.addFreq, dose: stateRef.current.addDose })
       .then((r: { task_id?: string }) => {
-        if (!r || !r.task_id) { fallback(); return; }
+        if (!r || !r.task_id) { setAi(localSteps); return; }
         const taskId = r.task_id;
         const poll = () => {
           api
@@ -974,18 +993,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
                 const ds = st.result && Array.isArray(st.result.reasoningSteps) && st.result.reasoningSteps.length
                   ? st.result.reasoningSteps.map((x) => [x.title, x.detail] as [string, string])
                   : null;
-                complete(ds);
+                setAi(ds);
               } else {
                 timers.current.poll = setTimeout(poll, 900);
               }
             })
-            .catch(fallback);
+            .catch(() => setAi(localSteps));
         };
         poll();
       })
-      .catch(fallback);
+      .catch(() => setAi(localSteps));
 
-    timers.current.at = setTimeout(fallback, 15000); // 15s 超时保护
+    // 15s 超时保护：强制回退本地步骤并完成
+    timers.current.at = setTimeout(() => { animDone = true; setAi(localSteps); }, 15000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set, flash]);
 
@@ -1090,42 +1110,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [set, addLog, flash]);
 
   const toggleRec = useCallback(async () => {
-    if(bridgeMode){
-      if(stopMic.current){stopMic.current(true);return;}
-      if(micPending.current || writing.current)return;
-      micPending.current=true;
-      try{
-        stopMic.current=await record(recSec=>set({recSec}),blob=>{
-          stopMic.current=null;
-          set({recState:'idle'});
+    // 统一走真实麦克风录音（手机站点 + 电脑 + bridgeMode 都一样）
+    if (stopMic.current) { stopMic.current(true); return; }
+    if (micPending.current || writing.current) return;
+    micPending.current = true;
+    try {
+      stopMic.current = await record(
+        (recSec) => set({ recSec }),
+        (blob) => {
+          stopMic.current = null;
+          if (!blob) { set({ recState: 'idle' }); flash('录音中断，未保存'); return; }
+          voiceBlobRef.current = blob; // 先保存供「试听」
+          set({ recState: 'done' });
           void sendAudio(blob);
-        });
-        if(stateRef.current.tab!=='settings'||stateRef.current.voice!=='record'){stopMic.current(false);return;}
-        set({recState:'recording',recSec:0});
-      }catch{flash('无法录音，请检查麦克风权限或上传文件');}
-      finally{micPending.current=false;}
-      return;
-    }
-    clearTimer('recT');
-    const s = stateRef.current;
-    if (s.recState === 'recording') { set({ recState: 'done', syncAt: '18:43' }); return; }
-    set({ recState: 'recording', recSec: 0 });
-    timers.current.recT = setInterval(() => {
-      const n = stateRef.current.recSec + 1;
-      if (n >= 4) { clearTimer('recT'); set({ recSec: n, recState: 'done', syncAt: '18:43' }); return; }
-      set({ recSec: n });
-    }, 1000);
-  }, [set]);
+        }
+      );
+      if (stateRef.current.tab !== 'settings' || stateRef.current.voice !== 'record') { stopMic.current(false); return; }
+      set({ recState: 'recording', recSec: 0 });
+    } catch { flash('无法录音，请检查麦克风权限或上传文件'); }
+    finally { micPending.current = false; }
+  }, [set, flash]);
 
-  useEffect(()=>{
-    if(bridgeMode && (state.tab!=='settings' || state.voice!=='record'))stopMic.current?.(false);
-  },[state.tab,state.voice]);
+  useEffect(() => {
+    if (state.tab !== 'settings' || state.voice !== 'record') stopMic.current?.(false);
+  }, [state.tab, state.voice]);
 
   const onFile = useCallback((f: File | null) => {
-    if(bridgeMode){if(f)void sendAudio(f,f.name);return;}
-    if (f) { set({ uploadName: f.name, syncAt: '18:43' }); flash('已上传「' + f.name + '」，已同步到安心胶囊'); }
-    else set({ uploadName: '', syncAt: '18:43' });
-  }, [set, flash]);
+    if (f) void sendAudio(f, f.name);
+    else { set({ uploadName: '' }); voiceBlobRef.current = null; }
+  }, [set]);
+
+  // 试听：有录音就播放录音，否则用浏览器语音合成读预设文案
+  const previewVoice = useCallback(() => {
+    const s = stateRef.current;
+    const preview = (s.callName || '您') + '，到时间吃药啦。';
+    if (voiceBlobRef.current) {
+      const url = URL.createObjectURL(voiceBlobRef.current);
+      const a = new Audio(url);
+      a.onended = () => URL.revokeObjectURL(url);
+      a.play().catch(() => flash('无法播放录音'));
+      return;
+    }
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(preview);
+      u.lang = 'zh-CN';
+      u.rate = 0.9;
+      speechSynthesis.speak(u);
+    } catch { flash('试听：' + preview); }
+  }, [flash]);
 
   const callMom = useCallback(() => {
     const s = stateRef.current;
@@ -1170,7 +1203,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openAdd, recognize, manualAdd, onBarcodeDetected, onManualCategory, submitAdd,
     editNew: () => { const id = stateRef.current.addResultId; if (id) openEdit(id); },
     closeSheet: () => { clearTimer('st'); clearTimer('at'); clearTimer('aiT'); set({ sheet: null }); },
-    toggleRec, onFile,
+    toggleRec, onFile, previewVoice,
     onName: (v) => set({ addName: v }),
     onCallName: (v) => set({ callName: v, syncAt: '18:43' }),
     setWinIn: () => set({ pastWindow: false }),

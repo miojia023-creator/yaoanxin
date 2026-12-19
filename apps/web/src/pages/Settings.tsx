@@ -52,7 +52,7 @@ export function Settings() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: C.white, borderRadius: 18, padding: '14px 16px' }}>
           <IconPlay size={26} style={{ color: C.primary, flex: '0 0 auto' }} />
           <div style={{ flex: '1 1 auto', fontSize: 17, fontWeight: 600 }}>「{s.voicePreview}」</div>
-          <button type="button" onClick={() => act.flash('安心胶囊试播：「' + s.voicePreview + '」')} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 16, padding: '10px 16px', borderRadius: 12, minHeight: 46, whiteSpace: 'nowrap' }}>试听</button>
+          <button type="button" onClick={act.previewVoice} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 16, padding: '10px 16px', borderRadius: 12, minHeight: 46, whiteSpace: 'nowrap' }}>试听</button>
         </div>
       </section>
 
@@ -66,7 +66,7 @@ export function Settings() {
                 <span style={{ width: 22, height: 22, borderRadius: '50%', border: `2px solid ${v.radioBd}`, boxShadow: 'inset 0 0 0 4px #FFFFFF', background: v.radioFill, flex: '0 0 auto', boxSizing: 'border-box' }} />
                 <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontSize: 17, fontWeight: 800 }}>{v.title}</span><span style={{ display: 'block', fontSize: 14, color: C.ink2 }}>{v.sub}</span></span>
               </button>
-              {v.canPlay && <button type="button" onClick={() => act.flash('试听（' + v.title + '）：「' + s.voicePreview + '」')} aria-label={'试听' + v.title} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 15, padding: '10px 14px', borderRadius: 12, minHeight: 44, whiteSpace: 'nowrap', flex: '0 0 auto' }}>试听</button>}
+              {v.canPlay && <button type="button" onClick={act.previewVoice} aria-label={'试听' + v.title} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 15, padding: '10px 14px', borderRadius: 12, minHeight: 44, whiteSpace: 'nowrap', flex: '0 0 auto' }}>试听</button>}
             </div>
           ))}
         </div>
