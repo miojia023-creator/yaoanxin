@@ -35,7 +35,10 @@ node "$CLI" fn deploy device_heartbeat -a med --method post --file packages/db/f
 node "$CLI" fn deploy drug_stop -a med --method post --file packages/db/functions/drug_stop.js
 node "$CLI" fn deploy subtask_skip -a med --method post --file packages/db/functions/subtask_skip.js
 node "$CLI" fn deploy report_summary -a med --method get --file packages/db/functions/report_summary.js
+node "$CLI" fn deploy status -a med --method get --file packages/db/functions/status.js
 ```
+
+**排障 / 监控**：`GET /fn/status` 返回设备电量/fw_state、分任务状态计数、最近 20 条事件、药品状态、ai_runs 校验结果；`device_events` 每个事件写 `atomhouse.log`（processed/dedup），在 `fn test`/`fn call` 的 `logs` 里可看到。
 
 **安心胶囊模拟器**：打开 `tools/device-sim/index.html`（S0–S7 状态机，走与真机相同接口）。
 

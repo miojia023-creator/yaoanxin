@@ -11,6 +11,7 @@ function handler(req) {
       `SELECT event_id FROM events WHERE event_id = '${String(ev.event_id).replace(/'/g, '')}'`,
     );
     if ((existing.rows || []).length > 0) {
+      atomhouse.log('dedup ' + ev.event_id);
       results.push({ event_id: ev.event_id, deduped: true });
       continue;
     }
@@ -34,6 +35,7 @@ function handler(req) {
     } else if (ev.type === 'low_battery') {
       atomhouse.update('devices', { device_id: deviceId }, { battery_pct: ev.payload.battery_pct ?? 16 });
     }
+    atomhouse.log('processed ' + ev.event_id + ' type=' + (ev.type || ''));
     results.push({ event_id: ev.event_id, processed: true });
   }
   return { ok: true, results };
