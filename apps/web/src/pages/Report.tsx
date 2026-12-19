@@ -97,7 +97,7 @@ export function Report() {
           <div style={{ fontSize: 19, fontWeight: 800 }}>复诊报告</div>
           <div style={{ fontSize: 16, color: C.ink2 }}>一页纸给医生看：吃了哪些药、每天什么时候吃、哪些药一起吃，最后是按时情况。</div>
           <button type="button" onClick={act.openReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: 14, borderRadius: 14, minHeight: 52 }}>预览报告</button>
-          <button type="button" onClick={act.printReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 16, padding: 12, borderRadius: 14, minHeight: 48 }}>下载 PDF</button>
+          <button type="button" onClick={act.printReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 16, padding: 12, borderRadius: 14, minHeight: 48 }}>导出长图</button>
         </section>
         <section style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10 }}>
           {vals.metrics.map((m, i) => (

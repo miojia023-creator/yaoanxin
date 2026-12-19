@@ -1319,13 +1319,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [flash]);
 
   const printReport = useCallback(() => {
-    // 打开报告预览（若还没打开），再触发浏览器打印 → 可另存为 PDF
-    const doPrint = () => { try { window.print(); } catch { flash('当前浏览器不支持打印'); } };
+    // 导出报告为一张完整长图（PNG）
+    const doExport = async () => {
+      const node = document.getElementById('report-print');
+      if (!node) { flash('报告内容未找到'); return; }
+      try {
+        const { default: html2canvas } = await import('html2canvas');
+        const canvas = await html2canvas(node, { scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false, windowWidth: node.scrollWidth });
+        canvas.toBlob((blob) => {
+          if (!blob) { flash('生成图片失败'); return; }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = '药安心_王秀兰_复诊报告.png';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        }, 'image/png');
+      } catch (e) {
+        flash('生成图片失败：' + (e instanceof Error ? e.message : '未知错误'));
+      }
+    };
     if (!stateRef.current.report) {
       set({ report: true });
-      timers.current.pt = setTimeout(doPrint, 200);
+      timers.current.pt = setTimeout(() => { void doExport(); }, 300);
     } else {
-      doPrint();
+      void doExport();
     }
   }, [set, flash]);
 

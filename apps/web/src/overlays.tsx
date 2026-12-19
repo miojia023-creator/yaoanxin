@@ -409,7 +409,7 @@ function ReportPreview() {
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, color: C.white }}>
           <div style={{ fontWeight: 700, fontSize: 17 }}>复诊报告 · 一页纸预览</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" onClick={act.printReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 15, padding: '10px 16px', borderRadius: 12, minHeight: 44 }}>下载 / 打印 PDF</button>
+            <button type="button" onClick={act.printReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.white, color: C.primaryInk, fontWeight: 700, fontSize: 15, padding: '10px 16px', borderRadius: 12, minHeight: 44 }}>导出长图</button>
             <button type="button" onClick={act.closeReport} style={{ border: `1px solid ${C.white50}`, background: 'transparent', color: C.white, font: 'inherit', cursor: 'pointer', fontWeight: 600, fontSize: 15, padding: '10px 16px', borderRadius: 12, minHeight: 44 }}>关闭</button>
           </div>
         </div>
