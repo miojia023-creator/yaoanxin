@@ -13,6 +13,7 @@ import {
 
 export * from './demo.js';
 export * from './safety.js';
+export * from './decision.js';
 
 // ---------- 高危分级（12 种演示药） ----------
 export const TIER: Record<string, Tier> = {

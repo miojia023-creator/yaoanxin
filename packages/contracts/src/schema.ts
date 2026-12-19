@@ -230,8 +230,11 @@ export const deviceEventTypeSchema = z.enum([
   'task_confirmed',
   'wrong_drug_blocked',
   'missed',
+  'escalated',
   'slot_completed',
   'low_battery',
+  'heartbeat',
+  'plan_ack',
   'settings_applied',
 ]);
 export type DeviceEventType = z.infer<typeof deviceEventTypeSchema>;
@@ -244,6 +247,16 @@ export const deviceEventSchema = z.object({
   type: deviceEventTypeSchema,
   payload: z.record(z.unknown()),
   received_at: z.string().optional(),
+  // 新增（对齐队友设备契约，只加不改）：设备单调序号、发生时刻(unix秒)、NFC/条码/确认相关
+  device_seq: z.number().int().nonnegative().optional(),
+  occurred_at: z.number().int().optional(),
+  verification_event_id: z.string().optional(),
+  tag_id: z.string().optional(),
+  observed_tag_id: z.string().optional(),
+  barcode: z.string().optional(),
+  barcode_type: z.string().optional(),
+  battery_percent: z.number().optional(),
+  command_id: z.string().optional(),
 });
 export type DeviceEvent = z.infer<typeof deviceEventSchema>;
 
