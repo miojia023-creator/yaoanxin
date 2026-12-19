@@ -91,5 +91,33 @@ function handler(req) {
       todo: [],
     };
   }
+
+  // 真 LLM 只写「推理措辞」（规则引擎已定冲突/时间/Tier），失败回退硬编码模板。
+  try {
+    const res = atomhouse.ai.agent({
+      messages: [
+        {
+          role: 'user',
+          content:
+            '你是「药安心」用药助手。规则引擎已确定以下结论（不得增删冲突、不得改时间/剂量/Tier），只把结论讲成家人看得懂的中文。' +
+            '已确定冲突：' + JSON.stringify(hit.interactions.map(function (i) { return { level: i.level, pair: i.pair, detail: i.detail }; })) +
+            '。请只输出 JSON：{"reasoningSteps":[{"title":"...","detail":"..."}]}，覆盖 读懂处方→核对身体情况→发现冲突→安排时间→加强看护，4-7 步。',
+        },
+      ],
+      max_steps: 1,
+      readonly: true,
+      thinking: 'off',
+      max_tokens: 600,
+    });
+    if (res && !res.simulated && res.text) {
+      const parsed = JSON.parse(res.text);
+      if (Array.isArray(parsed.reasoningSteps) && parsed.reasoningSteps.length) {
+        hit.reasoningSteps = parsed.reasoningSteps;
+      }
+    }
+  } catch (_e) {
+    /* 回退硬编码模板 */
+  }
+
   return { ok: true, drugName: name, ...hit, disclaimer: '仅供参考，请遵医嘱' };
 }
