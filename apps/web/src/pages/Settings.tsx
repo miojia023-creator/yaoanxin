@@ -18,7 +18,7 @@ function OptRow({ label, options, onPick }: { label: string; options: { label: s
 export function Settings() {
   const { vals, act } = useApp();
   const s = vals.set;
-  const syncSet = (patch: Record<string, unknown>) => act.set({ ...patch, syncAt: '18:43' });
+  const syncSet = (patch: Record<string, unknown>) => { act.set({ ...patch, syncAt: '18:43' }); act.flash('已同步到安心胶囊'); };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 720 }}>
       <div>

@@ -44,6 +44,7 @@ export interface State {
   boardError?: string;
   narrow: boolean;
   dev: boolean;
+  showDemo: boolean;
   toast: string;
   mode: Mode;
   callName: string;
@@ -56,6 +57,7 @@ export interface State {
   repeatMin: number;
   notifyMin: number;
   font: 'normal' | 'large' | 'xl';
+  prevFont: 'normal' | 'large' | 'xl' | null;
   syncAt: string;
   tab: Tab;
   demo: DemoId;
@@ -566,6 +568,7 @@ export function deriveVals(s: State) {
     nav: { today: navOf('today'), plan: navOf('plan'), report: navOf('report'), settings: navOf('settings') },
     demos: DEMOS.map((d) => ({ id: d[0], label: d[1], on: s.demo === d[0] })),
     dev: s.dev,
+    showDemo: s.showDemo,
     edgeMode: bridgeMode, edgeTitle, edgeStatus, edgeRecords: edgeLogs.length,
     now, takenCount, dueTotal,
     lowBat: low, hw, planVer: s.planVer,
@@ -603,6 +606,7 @@ interface Ctx {
     applyDemo: (id: DemoId) => void;
     go: (tab: Tab) => void;
     toggleDev: () => void;
+    toggleDemo: () => void;
     toggleStopped: () => void;
     toggleSlot: (id: SlotId) => void;
     openEdit: (id: string) => void;
@@ -654,8 +658,8 @@ const AppCtx = createContext<Ctx | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setStateRaw] = useState<State>(() => {
     const base: State = {
-      narrow: false, dev: false, toast: '', mode: 'family', callName: '妈妈', voice: 'preset1', recState: 'idle', recSec: 0,
-      uploadName: '', volume: 'mid', remindMin: 3, repeatMin: 5, notifyMin: 30, font: 'normal', syncAt: '18:41',
+      narrow: false, dev: false, showDemo: false, toast: '', mode: 'family', callName: '妈妈', voice: 'preset1', recState: 'idle', recSec: 0,
+      uploadName: '', volume: 'mid', remindMin: 3, repeatMin: 5, notifyMin: 30, font: 'normal', prevFont: null, syncAt: '18:41',
       ...(fresh() as Partial<State>),
     } as State;
     if(bridgeMode) Object.assign(base,{drugs:[],stopped:[],planVer:-1,syncAt:''});
@@ -942,12 +946,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }, 850);
 
     let finished = false;
+    const startedAt = Date.now();
     const complete = (aiSteps: [string, string][] | null) => {
       if (finished) return;
       finished = true;
       clearTimer('at'); clearTimer('poll'); clearTimer('aiT');
       set({ addMeta: { ...stateRef.current.addMeta, aiSteps } });
-      finishAdd();
+      // 保证至少 2 秒停留在「AI 排班中」，避免一闪而过
+      const remaining = Math.max(0, 2000 - (Date.now() - startedAt));
+      if (remaining > 0) timers.current.at = setTimeout(() => finishAdd(), remaining);
+      else finishAdd();
     };
     const fallback = () => complete(localSteps);
 
@@ -1004,7 +1012,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const meta = cat
       ? {
           coolNote: pc.note, note: cat.reason, warn: false,
-          before: '按「' + cat.timing + '」单独设提醒', after: cat.slot + ' ' + cat.time,
+          before: '按「' + cat.timing + '」单独设提醒', after: (SLOTS.find((x) => x.id === cat.slot)?.label || cat.slot) + ' ' + cat.time,
           why: steps.map((x) => x[1]),
           conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
         }
@@ -1154,6 +1162,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     applyDemo,
     go: (tab) => set({ tab, sheet: null }),
     toggleDev: () => set({ dev: !stateRef.current.dev }),
+    toggleDemo: () => set({ showDemo: !stateRef.current.showDemo }),
     toggleStopped: () => set({ showStopped: !stateRef.current.showStopped }),
     toggleSlot: (id) => set({ openSlot: stateRef.current.openSlot === id ? null : id }),
     openEdit, saveEdit, holdDrug, allowDrug, askStopFromEdit, confirmStop,
@@ -1176,7 +1185,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLogFilter: (f) => set({ logFilter: f }),
     flash,
     noteText: (kind, id) => noteText(kind, id),
-    setMode: (m) => set({ mode: m, font: m === 'self' && stateRef.current.font === 'normal' ? 'large' : stateRef.current.font, syncAt: '18:43' }),
+    setMode: (m) => {
+      const cur = stateRef.current;
+      if (m === 'self' && cur.font === 'normal') set({ mode: m, font: 'large', prevFont: 'normal', syncAt: '18:43' });
+      else if (m === 'family' && cur.prevFont) set({ mode: m, font: cur.prevFont, prevFont: null, syncAt: '18:43' });
+      else set({ mode: m, syncAt: '18:43' });
+    },
     setDraftDose: (v) => { const d = stateRef.current.draft; if (d) set({ draft: { ...d, dose: v as Drug['dose'] } }); },
     toggleDraftSlot: (slot) => {
       const s = stateRef.current;

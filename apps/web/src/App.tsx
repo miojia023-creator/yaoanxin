@@ -41,10 +41,10 @@ function SideNav() {
   };
   return (
     <aside style={{ flex: '0 0 264px', boxSizing: 'border-box', background: C.white, borderRight: `1px solid ${C.line}`, padding: '28px 18px', display: 'flex', flexDirection: 'column', gap: 28 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}>
+      <button type="button" onClick={act.toggleDemo} aria-label="显示或隐藏演示工具栏" style={{ border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 10, padding: '0 6px' }}>
         <Mascot size={48} height={57} />
         <div style={{ fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif", fontWeight: 900, fontSize: 26, letterSpacing: '0.04em', color: C.navy }}>药安心</div>
-      </div>
+      </button>
       <nav aria-label="主导航" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {item('today', '今天', <IconHome size={24} />, vals.alertBadge ? C.danger : null)}
         {item('plan', '计划', <IconPlan size={24} />, vals.hasReview ? C.amber : null)}
@@ -67,13 +67,13 @@ function SideNav() {
 }
 
 function TopBar() {
-  const { vals } = useApp();
+  const { vals, act } = useApp();
   return (
     <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 20px', background: C.white }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+      <button type="button" onClick={act.toggleDemo} aria-label="显示或隐藏演示工具栏" style={{ border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, padding: 0 }}>
         <Mascot size={37} height={44} />
         <div style={{ fontFamily: "'Noto Sans SC', 'PingFang SC', sans-serif", fontWeight: 900, fontSize: 22, letterSpacing: '0.04em' }}>药安心</div>
-      </div>
+      </button>
       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: vals.hw.chipBg, borderRadius: 999, padding: '7px 12px', fontSize: 15, fontWeight: 700, color: vals.hw.batFg }}>
         <Battery pct={Number(vals.hw.batText.replace('%', '')) || 0} color={vals.hw.batFg === C.dangerInk ? C.danger : C.navy} />
         {vals.hw.batText}
@@ -126,7 +126,7 @@ function Shell() {
     : {};
   return (
     <div style={{ fontFamily: FONT.family, color: C.navy, background: C.white, lineHeight: 1.5, minHeight: 844, position: 'relative', ...frame }}>
-      <DemoBar />
+      {vals.showDemo && <DemoBar />}
       <div style={{ display: 'flex', ...(scrollable ? { overflowY: 'auto', scrollbarWidth: 'none' } as const : {}), flexDirection: vals.shellDir as React.CSSProperties['flexDirection'], alignItems: 'stretch' }}>
         {vals.wide && <SideNav />}
         {vals.narrow && <TopBar />}
