@@ -22,6 +22,11 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (url.pathname.startsWith('/api/')) return; // 走网络
   if (e.request.method !== 'GET') return;
+  // 在线时始终读取当前运行模式，防止静态演示与设备联调串用同一份入口。
+  if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).catch(() => caches.match('/')));
+    return;
+  }
   e.respondWith(
     caches.match(e.request).then((hit) => {
       const fetched = fetch(e.request).then((res) => {

@@ -9,7 +9,7 @@ export function Plan() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: vals.h1Size, lineHeight: 1.2, fontWeight: 800 }}>服药计划</h1>
-          <div style={{ fontSize: 17, color: C.ink3, marginTop: 4 }}>{vals.activeCount} 种药 · 已同步到安心胶囊</div>
+          <div style={{ fontSize: 17, color: C.ink3, marginTop: 4 }}>{vals.activeCount} 种药 · {vals.edgeMode ? vals.edgeTitle + ' · ' + vals.edgeStatus : '已同步到安心胶囊'}</div>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div style={{ fontSize: 15, color: C.ink2 }}>AI 排班会参考{vals.who}的身体情况</div>
@@ -29,7 +29,7 @@ export function Plan() {
               <span style={{ fontSize: 16, color: C.ink3, whiteSpace: 'nowrap', flex: '0 0 auto' }}>{u.count}</span>
             </div>
           ))}
-          <div style={{ fontSize: 14, color: C.ink3, marginTop: 6 }}>AI 已把多种药合并到 4 个时段，同一时段按颜色顺序逐个提醒。</div>
+          <div style={{ fontSize: 14, color: C.ink3, marginTop: 6 }}>{vals.edgeMode ? '每日提醒时间以设备保存的计划为准。' : 'AI 已把多种药合并到 4 个时段，同一时段按颜色顺序逐个提醒。'}</div>
         </section>
 
         {vals.reviewCards.map((d, i) => (

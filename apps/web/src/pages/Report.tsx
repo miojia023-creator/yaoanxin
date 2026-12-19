@@ -8,7 +8,7 @@ export function Report() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
         <div>
           <h1 style={{ margin: 0, fontSize: vals.h1Size, lineHeight: 1.2, fontWeight: 800 }}>服药报告</h1>
-          <div style={{ fontSize: 17, color: C.ink3, marginTop: 4 }}>近 30 天 · 11 月 18 日 – 12 月 18 日</div>
+          <div style={{ fontSize: 17, color: C.ink3, marginTop: 4 }}>{vals.edgeMode ? vals.edgeTitle + ' · 最近 ' + vals.edgeRecords + ' 条确认' : '近 30 天 · 11 月 18 日 – 12 月 18 日'}</div>
         </div>
         {vals.narrow && (
           <button type="button" onClick={act.openReport} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 17, padding: 14, borderRadius: 16, minHeight: 54 }}>预览复诊报告（给医生看）</button>
@@ -59,14 +59,14 @@ export function Report() {
         </section>
         <section style={{ background: C.surfaceBlue, borderRadius: 26, padding: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-            <span style={{ fontSize: 64, fontWeight: 800, lineHeight: 1, color: C.primaryInk }}>94%</span>
-            <span style={{ fontSize: 18, fontWeight: 600 }}>按时吃药</span>
-            <span style={{ fontSize: 15, color: C.doneInk, fontWeight: 700 }}>比上月 +6%</span>
+            <span style={{ fontSize: 64, fontWeight: 800, lineHeight: 1, color: C.primaryInk }}>{vals.edgeMode ? vals.takenCount + '/' + vals.dueTotal : '94%'}</span>
+            <span style={{ fontSize: 18, fontWeight: 600 }}>{vals.edgeMode ? '今日确认' : '按时吃药'}</span>
+            <span style={{ fontSize: 15, color: C.doneInk, fontWeight: 700 }}>{vals.edgeMode ? vals.edgeTitle : '比上月 +6%'}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 96 }}>
             {vals.bars.map((b, i) => <div key={i} style={{ flex: '1 1 0', height: b.h, background: b.bg, borderRadius: 6 }} />)}
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: C.ink3 }}><span>12 月 5 日</span><span>今天 {vals.todayRate}%</span></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: C.ink3 }}><span>{vals.edgeMode ? '已确认' : '12 月 5 日'}</span><span>今天 {vals.todayRate}%</span></div>
         </section>
 
         <section aria-label="服药记录" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
