@@ -401,7 +401,7 @@ export function deriveVals(s: State) {
   const step = s.addStep;
   const stepNo = step === 'scan' ? 1 : step === 'confirm' ? 2 : 3;
   const peek = barcodes[s.scanIdx % barcodes.length] || barcodes[0];
-  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? barcodes.find((b) => b.name === s.addName)?.ai || fallbackAiSteps(s) : []) as [string, string][];
+  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? aiStepsFor(s) : []) as [string, string][];
   const steps = aiStepsSrc.map((x, i) => {
     const done = i < s.aiIdx;
     const act = i === s.aiIdx;
@@ -595,6 +595,23 @@ function fallbackAiSteps(s: State): [string, string][] {
   const freq = FREQS.find((f) => f.id === s.addFreq) || FREQS[0];
   const st = freq.slots.map((id) => { const x = SLOTS.find((y) => y.id === id)!; return x.label + ' ' + x.def; }).join('、');
   return [['读懂药品', '按你选的「' + freq.label + '」来排'], ['对照现有计划', st + ' 已经有药在吃，可以一起提醒'], ['检查互斥', '没有发现和在用药物冲突的地方'], ['合并时段', '并入 ' + st + '，不用多记新的时间']];
+}
+
+// AI 排班推理步骤（动画显示 + 本地回退共用同一来源）
+function aiStepsFor(s: State): [string, string][] {
+  if (s.addCategory) {
+    const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
+    if (cat) {
+      const slotLabel = SLOTS.find((x) => x.id === cat.slot)?.label || cat.slot;
+      const steps: [string, string][] = [['识别药品', cat.name + ' · ' + cat.timing]];
+      for (const sp of cat.spacing) steps.push(['检查间隔', '需与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时']);
+      steps.push(['安排时间', slotLabel + ' ' + cat.time + ' · ' + cat.reason]);
+      return steps;
+    }
+  }
+  const b = barcodes.find((x) => x.name === s.addName.trim());
+  if (b && s.addFreq === b.freq) return b.ai as [string, string][];
+  return fallbackAiSteps(s);
 }
 
 // ---------- Context / Provider ----------
@@ -925,21 +942,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addFreq: 'qd_m' }); }, [set]);
 
-  const aiStepsFor = (s: State): [string, string][] => {
-    if (s.addCategory) {
-      const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
-      if (cat) {
-        const steps: [string, string][] = [['识别药品', cat.name + ' · ' + cat.timing]];
-        for (const sp of cat.spacing) steps.push(['检查间隔', '需与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时']);
-        steps.push(['安排时间', cat.slot + ' ' + cat.time + ' · ' + cat.reason]);
-        return steps;
-      }
-    }
-    const b = barcodes.find((x) => x.name === s.addName.trim());
-    if (b && s.addFreq === b.freq) return b.ai as [string, string][];
-    return fallbackAiSteps(s);
-  };
-
   const submitAdd = useCallback(() => {
     if (!stateRef.current.addName.trim()) { flash('请先填写药品名称'); return; }
     clearTimer('at'); clearTimer('aiT'); clearTimer('poll');
@@ -964,7 +966,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else finishAdd();
     };
 
-    // ① 本地规则步骤动画（逐个点亮）
+    // ① 本地规则步骤动画（逐个点亮，全程约 2s）
     if (n > 0) {
       timers.current.aiT = setInterval(() => {
         const s = stateRef.current;
@@ -973,7 +975,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         animDone = true;
         clearTimer('aiT');
         maybeFinish();
-      }, 850);
+      }, 500);
     }
 
     // ② 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
