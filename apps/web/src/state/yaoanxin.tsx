@@ -901,13 +901,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (s.sheet !== 'add' || s.addStep !== 'scan') return;
     api
       .barcodeLookup(code)
-      .then((d: { ok?: boolean; name?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown }) => {
+      .then((d: { ok?: boolean; name?: string; short?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown; category?: string; categoryName?: string }) => {
         const cur = stateRef.current;
         if (cur.sheet !== 'add' || cur.addStep !== 'scan') return;
         if (d && d.ok && d.name) {
           set({
-            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addDose: (d.dose ?? 1) as number, addFreq: d.freq ?? 'qd_m',
-            addMeta: { fromBarcode: true, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo },
+            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addCategory: d.category || null, addDose: (d.dose ?? 1) as number, addFreq: d.freq ?? 'qd_m',
+            addMeta: { fromBarcode: true, short: d.short, spec: d.spec, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo, categoryName: d.categoryName },
           });
         } else {
           set({ scanMissed: true, scannedCode: code });
@@ -979,8 +979,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // ② 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
     const setAi = (steps: [string, string][] | null) => { aiSteps = steps; aiDone = true; maybeFinish(); };
 
+    const cat = stateRef.current.addCategory ? DEMO_CATEGORIES.find((c) => c.id === stateRef.current.addCategory) : null;
+    const aiDrugName = cat ? cat.name : stateRef.current.addName;
     api
-      .aiScheduleTask({ drugName: stateRef.current.addName, spec: '', freq: stateRef.current.addFreq, dose: stateRef.current.addDose })
+      .aiScheduleTask({ drugName: aiDrugName, spec: '', freq: stateRef.current.addFreq, dose: stateRef.current.addDose })
       .then((r: { task_id?: string }) => {
         if (!r || !r.task_id) { setAi(localSteps); return; }
         const taskId = r.task_id;
@@ -1019,10 +1021,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ? [{ slot: cat.slot, time: cat.time }]
       : freq.slots.map((id) => ({ slot: id, time: SLOTS.find((x) => x.id === id)!.def }));
     const mb = b && s.addFreq === b.freq ? b : null;
+    const fromBarcode = !!(s.addMeta && s.addMeta.fromBarcode);
+    const meta0 = (s.addMeta || {}) as Record<string, any>;
     const pc = pickColor();
-    const tier = b ? b.tier : cat ? 3 : 2;
+    const tier = b ? b.tier : cat ? (cat.id === 'iron' ? 2 : 3) : 2;
     const drug: Drug = {
-      id: 'd_new_' + Date.now(), name, short: cat ? cat.name : b ? b.short : name.slice(0, 4), spec: b ? b.spec : cat ? cat.timing : '', colorId: pc.id, tier, drugClass: b ? b.cls : cat ? cat.name : '常规用药',
+      id: 'd_new_' + Date.now(), name, short: fromBarcode ? (meta0.short || name.slice(0, 4)) : cat ? cat.name : b ? b.short : name.slice(0, 4), spec: fromBarcode ? (meta0.spec || '') : b ? b.spec : cat ? cat.timing : '', colorId: pc.id, tier, drugClass: fromBarcode ? (meta0.categoryName || '常规用药') : b ? b.cls : cat ? cat.name : '常规用药',
       dose: s.addDose as 0.5 | 1 | 2, schedule, source: s.addMode === 'scan' ? 'app_barcode' : 'app_manual', barcode: b ? b.code : s.scannedCode ?? '',
       needsReview: false, status: 'active', since: '2026-12-18', isNew: true, adh: null,
       course: b && b.course ? b.course : undefined, noteKind: b && b.noteKind ? b.noteKind : undefined, conflicts: b && b.conflicts ? b.conflicts : [],
@@ -1031,7 +1035,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const steps = ds && ds.length ? ds : aiStepsFor(s);
     const meta = cat
       ? {
-          coolNote: pc.note, note: cat.reason, warn: false,
+          coolNote: pc.note, note: fromBarcode && meta0.note ? meta0.note : cat.reason, warn: fromBarcode ? !!meta0.warn : false,
           before: '按「' + cat.timing + '」单独设提醒', after: (SLOTS.find((x) => x.id === cat.slot)?.label || cat.slot) + ' ' + cat.time,
           why: steps.map((x) => x[1]),
           conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
