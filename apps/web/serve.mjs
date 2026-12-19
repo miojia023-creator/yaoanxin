@@ -1,3 +1,4 @@
+import { pairing } from './server/pairing.mjs';
 // 静态文件服务器：serve dist/（视觉回归与本地预览用，避免 vite preview 再次加载配置文件）。
 import { relay } from './server/relay.mjs';
 import http from 'node:http';
@@ -7,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(root, 'dist');
-const port = Number(process.env.PORT || 4173);
+const connect = process.argv.includes('--connect');
+const port = Number(process.env.PORT || (connect ? 4177 : 4173));
 const types = {
+  '.pdf': 'application/pdf',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
   '.mjs': 'text/javascript',
@@ -28,12 +31,15 @@ const pin = simulate ? '012345' : process.env.EDGITALK_PIN;
 if (enabled && !pin) throw new Error('请配置 EDGITALK_PIN');
 const mock = simulate ? await (await import('./server/simulator.mjs')).simulator(ip, pin) : null;
 const site = 'http://' + host + ':' + port;
+const pair = pairing(site, mock?.port, connect);
 const api = enabled ? relay(ip, site, pin, mock?.port) : null;
 
 http
   .createServer((req, res) => {
     if (req.url.startsWith('/api/edgitalk/')) {
       const reject = () => res.writeHead(404).end();
+      if ((connect || enabled) && (req.url === '/api/edgitalk/pair' || req.url === '/api/edgitalk/disconnect' ||
+          req.headers['x-device-session'] || req.method === 'OPTIONS')) return pair(req, res, reject);
       if (!api) return reject();
       // 仅模拟进程提供命令行控制接口，无外部设备请求。
       if (mock && req.url.startsWith('/api/edgitalk/sim/')) {
@@ -63,4 +69,4 @@ http
       res.end(data);
     });
   })
-  .listen(port, enabled ? host : undefined, () => console.log(enabled ? (simulate?'模拟设备 ':'开发板 ')+site : 'serving dist on http://localhost:' + port));
+  .listen(port, enabled || connect ? host : undefined, () => console.log(connect ? '配对服务 '+site : enabled ? (simulate?'模拟设备 ':'开发板 ')+site : 'serving dist on http://localhost:' + port));

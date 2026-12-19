@@ -1,7 +1,7 @@
 import type { ColorId, Drug, SlotId } from '@yaoanxin/contracts';
-import { device, displayMinute, type Reminder, type Snapshot } from './device.mjs';
+import { paired, device, displayMinute, type Reminder, type Snapshot } from './device.mjs';
 
-export const bridgeMode = document.documentElement.dataset.edgitalk;
+export const bridgeMode = paired?.mode ?? document.documentElement.dataset.edgitalk;
 export const board = device();
 export const colorMap: ColorId[] = ['red','orange','yellow','green','blue','purple','pink','white','cyan'];
 const key = (id: number) => 'edge:' + id;
@@ -15,6 +15,7 @@ export function readDrugs(snapshot: Snapshot, previous: Drug[]) {
   const result: Drug[] = [];
   const skipped: string[] = [];
   for (const id of new Set(snapshot.items.map(row=>row[1]))) {
+    if (id<=9) continue;
     const info = snapshot.drugs.find(row=>row[0]===id);
     const times = snapshot.items.filter(row=>row[1]===id);
     const n = times[0][2];
@@ -25,7 +26,7 @@ export function readDrugs(snapshot: Snapshot, previous: Drug[]) {
     // 原有编辑器每时段只有一个时间、每药只有一个剂量。不能无损表示的保留在设备快照。
     if (!info || (n!==1 && n!==2) || times.some(r=>r[2]!==n) ||
         new Set(schedule.map(s=>s.slot)).size!==times.length) {
-      skipped.push(info?.[1] ?? id+' 号药袋');
+      skipped.push(info?.[1] ?? '资料缺失');
       continue;
     }
     result.push({
@@ -39,6 +40,7 @@ export function readDrugs(snapshot: Snapshot, previous: Drug[]) {
 export function readConfirmations(snapshot:Snapshot) {
   const seen = new Set<string>();
   return snapshot.records.filter(row=>{
+    if (row[0]<=9) return false;
     const k=row.join(',');
     if(seen.has(k))return false;
     seen.add(k);
@@ -46,8 +48,8 @@ export function readConfirmations(snapshot:Snapshot) {
   }).map(([id,pills,due,confirmed])=>{
     const info=snapshot.drugs.find(d=>d[0]===id);
     const planned=displayMinute(due);
-    return {id:key(id), pills, planned, confirmed:displayMinute(confirmed),
-      t:displayMinute(confirmed).slice(5), drug:info?.[1] ?? (id<=9?id+' 号药袋':'未识别药物'),
+    return {id:key(id), at:confirmed, pills, planned, confirmed:displayMinute(confirmed),
+      t:displayMinute(confirmed).slice(5), drug:info?.[1] ?? '药物资料缺失',
       color:colorMap[info?.[2] ?? id-1] ?? 'white', type:'taken', ev:'已服',
       short:'计划 '+planned.slice(11)+(pills?' · '+pills+' 粒':''), src:'安心胶囊'};
   }).sort((a,b)=>b.confirmed.localeCompare(a.confirmed));

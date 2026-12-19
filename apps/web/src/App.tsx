@@ -117,7 +117,7 @@ function ScanFab() {
 function Shell() {
   const { vals } = useApp();
   // 联调列表会增长，允许在原来的手机预览框内滚动，不移动底部导航。
-  const scrollable = vals.narrow && vals.edgeMode;
+  const scrollable = vals.narrow;
   // 真实触屏手机（手机登录 demo）不套「手机外框」；桌面窄窗口 / 窄屏 e2e 才套（对齐原型截图）。
   const isTouch = typeof window !== 'undefined' && ((window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || navigator.maxTouchPoints > 0);
   const bezel = vals.narrow && !isTouch;

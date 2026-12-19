@@ -50,7 +50,8 @@ export function relay(ip, site, localPin, simulatorPort) {
         upstream.on('end',()=>reply(upstream.statusCode,Buffer.concat(result)))
       })
       out.on('error',()=>reply(502))
-      out.setTimeout(path==='/song'?95000:25000,()=>out.destroy())
+      const deadline=setTimeout(()=>out.destroy(Error('timeout')),path==='/song'?95000:25000)
+      out.on('close',()=>clearTimeout(deadline))
       out.end(body)
     } catch { reply(502) }
   }
