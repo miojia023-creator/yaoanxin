@@ -11,6 +11,9 @@ import {
   type Tier,
 } from '@yaoanxin/contracts';
 
+export * from './demo.js';
+export * from './safety.js';
+
 // ---------- 高危分级（12 种演示药） ----------
 export const TIER: Record<string, Tier> = {
   华法林钠片: 1,
