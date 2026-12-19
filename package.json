@@ -13,7 +13,8 @@
     "preview": "pnpm --filter @yaoanxin/web preview",
     "typecheck": "pnpm -r typecheck",
     "db:seed": "node packages/db/scripts/seed.mjs",
-    "db:schema": "node packages/db/scripts/apply-schema.mjs"
+    "db:schema": "node packages/db/scripts/apply-schema.mjs",
+    "db:reset": "node packages/db/scripts/reset.mjs"
   },
   "devDependencies": {
     "tsx": "^4.23.16"
