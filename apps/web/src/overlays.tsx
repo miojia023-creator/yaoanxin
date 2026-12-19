@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useApp } from './state/yaoanxin';
 import { C } from './lib/tokens';
 import { IconAlert, IconCheck, IconClose, Mascot } from './ui';
@@ -139,6 +140,7 @@ function DrugEditorSheet() {
 function AddDrugSheet() {
   const { vals, act } = useApp();
   const a = vals.add as any;
+  const [barcodeInput, setBarcodeInput] = useState('');
   return (
     <>
       <button type="button" aria-label="关闭" onClick={act.closeSheet} style={{ position: 'fixed', inset: 0, width: '100%', height: '100%', margin: 0, padding: 0, border: 0, background: C.overlay45, zIndex: 55, cursor: 'pointer' }} />
@@ -163,6 +165,23 @@ function AddDrugSheet() {
                 <>
                   <BarcodeScanner active onDetect={act.onBarcodeDetected} />
                   <div style={{ fontSize: 16, color: C.ink2, textAlign: 'center' }}>一次对准一个条码，保持条码完整、清晰</div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      placeholder="扫不到？手动输入 13 位条码数字"
+                      value={barcodeInput}
+                      onChange={(e) => setBarcodeInput(e.target.value.replace(/\D/g, '').slice(0, 13))}
+                      style={{ flex: '1 1 auto', minWidth: 0, font: 'inherit', fontSize: 16, border: `2px solid ${C.border}`, borderRadius: 14, padding: '12px 14px', background: C.white, color: C.navy, boxSizing: 'border-box', minHeight: 48 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => { if (barcodeInput.length >= 12) { act.onBarcodeDetected(barcodeInput, true); } else { act.flash('请输入完整的条码数字'); } }}
+                      style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.primary, color: C.white, fontWeight: 700, fontSize: 16, padding: '0 16px', borderRadius: 14, minHeight: 48, whiteSpace: 'nowrap' }}
+                    >
+                      查询
+                    </button>
+                  </div>
                 </>
               ) : (
                 <>

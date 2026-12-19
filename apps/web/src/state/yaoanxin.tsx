@@ -48,6 +48,7 @@ export interface State {
   boardError?: string;
   narrow: boolean;
   dev: boolean;
+  showDemo: boolean;
   toast: string;
   mode: Mode;
   callName: string;
@@ -63,6 +64,7 @@ export interface State {
   repeatMin: number;
   notifyMin: number;
   font: 'normal' | 'large' | 'xl';
+  prevFont: 'normal' | 'large' | 'xl' | null;
   syncAt: string;
   tab: Tab;
   demo: DemoId;
@@ -128,7 +130,7 @@ function demoLabel(code: string | null) {
 }
 
 function customSteps(s: State): [string,string][] | undefined {
-  if (bridgeMode || demoLabel(s.scannedCode) || Object.keys(s.addTimes ?? {}).length) {
+  if (bridgeMode || (!s.addMeta?.fromBarcode && demoLabel(s.scannedCode)) || Object.keys(s.addTimes ?? {}).length) {
     return [['核对药品',s.addName],['核对提醒时间',addSchedule(s).map(x=>x.time).join('、')],['保存计划',bridgeMode?'等待设备确认':'保存到当前页面']];
   }
 }
@@ -450,8 +452,8 @@ export function deriveVals(s: State) {
 
   const step = s.addStep;
   const stepNo = step === 'scan' ? 1 : step === 'confirm' ? 2 : 3;
-  const sample = s.addMode==='scan' && demoLabel(s.scannedCode);
-  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? customSteps(s) ?? barcodes.find((b) => b.name === s.addName)?.ai ?? fallbackAiSteps(s) : []) as [string, string][];
+  const sample = s.addMode==='scan' && !s.addMeta?.fromBarcode && demoLabel(s.scannedCode);
+  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? aiStepsFor(s) : []) as [string, string][];
   const steps = aiStepsSrc.map((x, i) => {
     const done = i < s.aiIdx;
     const act = i === s.aiIdx;
@@ -629,6 +631,7 @@ export function deriveVals(s: State) {
       const info=s.boardData!.drugs.find(d=>d[0]===id);
       return {time, name:info?.[1] ?? '药物资料缺失', dose:n, hex:col(colorMap[info?.[2] ?? id-1] ?? 'white').hex};
     }) ?? [],
+    showDemo: s.showDemo,
     edgeMode: bridgeMode, edgeTitle, edgeStatus, edgeRecords: edgeLogs.length,
     now, takenCount, dueTotal,
     lowBat: low, hw, planVer: s.planVer,
@@ -657,6 +660,25 @@ function fallbackAiSteps(s: State): [string, string][] {
   return [['读懂药品', '按你选的「' + freq.label + '」来排'], ['对照现有计划', st + ' 已经有药在吃，可以一起提醒'], ['检查互斥', '没有发现和在用药物冲突的地方'], ['合并时段', '并入 ' + st + '，不用多记新的时间']];
 }
 
+// AI 排班推理步骤（动画显示 + 本地回退共用同一来源）
+function aiStepsFor(s: State): [string, string][] {
+  const custom=customSteps(s);
+  if(custom) return custom;
+  if (s.addCategory) {
+    const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
+    if (cat) {
+      const slotLabel = SLOTS.find((x) => x.id === cat.slot)?.label || cat.slot;
+      const steps: [string, string][] = [['识别药品', cat.name + ' · ' + cat.timing]];
+      for (const sp of cat.spacing) steps.push(['检查间隔', '需与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时']);
+      steps.push(['安排时间', slotLabel + ' ' + cat.time + ' · ' + cat.reason]);
+      return steps;
+    }
+  }
+  const b = barcodes.find((x) => x.name === s.addName.trim());
+  if (b && s.addFreq === b.freq) return b.ai as [string, string][];
+  return fallbackAiSteps(s);
+}
+
 // ---------- Context / Provider ----------
 interface Ctx {
   state: State;
@@ -666,6 +688,7 @@ interface Ctx {
     applyDemo: (id: DemoId) => void;
     go: (tab: Tab) => void;
     toggleDev: () => void;
+    toggleDemo: () => void;
     toggleStopped: () => void;
     toggleSlot: (id: SlotId) => void;
     openEdit: (id: string) => void;
@@ -678,7 +701,7 @@ interface Ctx {
     openAdd: (opts?: { simulate?: boolean }) => void;
     recognize: () => void;
     manualAdd: () => void;
-    onBarcodeDetected: (code: string) => void;
+    onBarcodeDetected: (code: string, manualQuery?: boolean) => void;
     onManualCategory: (id: string) => void;
     submitAdd: () => void;
     editNew: () => void;
@@ -687,6 +710,7 @@ interface Ctx {
     onFile: (f: File | null) => void;
     saveSettings: () => void;
     retryAudio: () => void;
+    previewVoice: () => void;
     onName: (v: string) => void;
     onCallName: (v: string) => void;
     setWinIn: () => void;
@@ -719,8 +743,8 @@ const AppCtx = createContext<Ctx | null>(null);
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setStateRaw] = useState<State>(() => {
     const base: State = {
-      narrow: false, dev: false, toast: '', mode: 'family', callName: '妈妈', voice: 'preset1', recState: 'idle', recSec: 0,
-      uploadName: '', volume: 'mid', remindMin: 3, repeatMin: 5, notifyMin: 30, font: 'normal', syncAt: '18:41',
+      narrow: false, dev: false, showDemo: false, toast: '', mode: 'family', callName: '妈妈', voice: 'preset1', recState: 'idle', recSec: 0,
+      uploadName: '', volume: 'mid', remindMin: 3, repeatMin: 5, notifyMin: 30, font: 'normal', prevFont: null, syncAt: '18:41',
       ...(fresh() as Partial<State>),
     } as State;
     if(bridgeMode) Object.assign(base,{drugs:[],stopped:[],planVer:-1,syncAt:''});
@@ -744,6 +768,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else mq.removeListener(check);
     };
   }, [set]);
+
+  // 预热语音合成（iOS Safari 需先加载 voices，否则首次 speak 无声）
+  useEffect(() => {
+    if ('speechSynthesis' in window) {
+      speechSynthesis.getVoices();
+      const onVoices = () => speechSynthesis.getVoices();
+      speechSynthesis.addEventListener('voiceschanged', onVoices);
+      return () => speechSynthesis.removeEventListener('voiceschanged', onVoices);
+    }
+  }, []);
 
   // URL 参数直达 demo/tab/mode
   useEffect(() => {
@@ -794,6 +828,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const editing = useRef<Snapshot | null>(null);
   const stopMic = useRef<((save:boolean)=>void) | null>(null);
   const micPending = useRef(false);
+
 
   useEffect(()=>{
     if(!bridgeMode)return;
@@ -987,12 +1022,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [set]);
 
   // 印刷示例仅匹配已核对的完整码值，不按药名或条码前缀猜测。
-  const onBarcodeDetected = useCallback((code: string) => {
+  const onBarcodeDetected = useCallback((code: string, manualQuery=false) => {
     const s = stateRef.current;
     if (s.sheet !== 'add' || s.addStep !== 'scan') return;
     clearTimer('st');
     const session = ++scanSession.current;
-    const sample = demoLabel(code);
+    const sample = !manualQuery && demoLabel(code);
     if (sample) {
       set({addStep:'confirm', addMode:'scan', scannedCode:code, scanned:null, scanMissed:false,
         addName:sample.name, addDose:0, addFreq:'qd_m', addTimes:{morning:''}, addMeta:null});
@@ -1000,13 +1035,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
     api
       .barcodeLookup(code)
-      .then((d: { ok?: boolean; name?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown }) => {
+      .then((d: { ok?: boolean; name?: string; short?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown; category?: string; categoryName?: string }) => {
         const cur = stateRef.current;
         if (session!==scanSession.current || cur.sheet !== 'add' || cur.addStep !== 'scan' || cur.scanMissed) return;
         if (d && d.ok && d.name) {
           set({
-            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addDose: (d.dose ?? 1) as number, addTimes: {}, addFreq: d.freq ?? 'qd_m',
-            addMeta: { fromBarcode: true, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo },
+            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addCategory: d.category || null, addDose: (d.dose ?? 1) as number, addTimes: {}, addFreq: d.freq ?? 'qd_m',
+            addMeta: { fromBarcode: true, short: d.short, spec: d.spec, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo, categoryName: d.categoryName },
           });
         } else {
           set({ scanMissed: true, scannedCode: code });
@@ -1028,38 +1063,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addTimes: {}, addFreq: 'qd_m' }); }, [set]);
 
-  const aiStepsFor = (s: State): [string, string][] => {
-    const custom = customSteps(s);
-    if (custom) return custom;
-    if (s.addCategory) {
-      const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
-      if (cat) {
-        const steps: [string, string][] = [['识别药品', cat.name + ' · ' + cat.timing]];
-        for (const sp of cat.spacing) steps.push(['检查间隔', '需与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时']);
-        steps.push(['安排时间', cat.slot + ' ' + cat.time + ' · ' + cat.reason]);
-        return steps;
-      }
-    }
-    const b = barcodes.find((x) => x.name === s.addName.trim());
-    if (b && s.addFreq === b.freq) return b.ai as [string, string][];
-    return fallbackAiSteps(s);
-  };
-
   const submitAdd = useCallback(() => {
     if (!stateRef.current.addName.trim()) { flash('请先填写药品名称'); return; }
     if (!stateRef.current.addDose) { flash('请选择每次的片数'); return; }
     const problem = scheduleError(addSchedule(stateRef.current));
     if (problem) { flash(problem); return; }
-    clearTimer('at'); clearTimer('aiT');
-    set({ addStep: 'thinking', aiIdx: 0 });
-    const n = aiStepsFor(stateRef.current).length;
-    timers.current.aiT = setInterval(() => {
-      const s = stateRef.current;
-      if (s.addStep !== 'thinking') { clearTimer('aiT'); return; }
-      if (s.aiIdx < n) { set({ aiIdx: s.aiIdx + 1 }); return; }
-      clearTimer('aiT');
-      finishAdd();
-    }, 850);
+    clearTimer('at'); clearTimer('aiT'); clearTimer('poll');
+    set({ addStep: 'thinking', aiIdx: 0, addMeta: { ...stateRef.current.addMeta, aiSteps: null } });
+
+    const localSteps = aiStepsFor(stateRef.current);
+    const n = localSteps.length;
+    const startedAt = Date.now();
+    let finished = false;
+    let animDone = n === 0;
+    let aiDone = false;
+    let aiSteps: [string, string][] | null = null;
+
+    // 三者都满足才进结果：①步骤动画走完 ②DeepSeek 已回（或回退）③至少 2 秒
+    const maybeFinish = () => {
+      if (finished || !animDone || !aiDone) return;
+      finished = true;
+      clearTimer('at'); clearTimer('poll'); clearTimer('aiT');
+      set({ addMeta: { ...stateRef.current.addMeta, aiSteps } });
+      const remaining = Math.max(0, 2000 - (Date.now() - startedAt));
+      if (remaining > 0) timers.current.at = setTimeout(() => finishAdd(), remaining);
+      else finishAdd();
+    };
+
+    // ① 本地规则步骤动画（逐个点亮，全程约 2s）
+    if (n > 0) {
+      timers.current.aiT = setInterval(() => {
+        const s = stateRef.current;
+        if (s.addStep !== 'thinking') { clearTimer('aiT'); return; }
+        if (s.aiIdx < n) { set({ aiIdx: s.aiIdx + 1 }); return; }
+        animDone = true;
+        clearTimer('aiT');
+        maybeFinish();
+      }, 500);
+    }
+
+    // ② 后端 DeepSeek：规则引擎定结论（冲突/时间/Tier），LLM 只写推理措辞；失败/超时回退本地模板
+    const setAi = (steps: [string, string][] | null) => { aiSteps = steps; aiDone = true; maybeFinish(); };
+
+    if (customSteps(stateRef.current)) { setAi(localSteps); return; }
+    const cat = stateRef.current.addCategory ? DEMO_CATEGORIES.find((c) => c.id === stateRef.current.addCategory) : null;
+    const aiDrugName = cat ? cat.name : stateRef.current.addName;
+    api
+      .aiScheduleTask({ drugName: aiDrugName, spec: '', freq: stateRef.current.addFreq, dose: stateRef.current.addDose })
+      .then((r: { task_id?: string }) => {
+        if (!r || !r.task_id) { setAi(localSteps); return; }
+        const taskId = r.task_id;
+        const poll = () => {
+          api
+            .taskStatus(taskId)
+            .then((st: { status?: string; result?: { reasoningSteps?: { title: string; detail: string }[] } }) => {
+              if (finished) return;
+              if (st.status === 'ok' || st.status === 'done' || st.status === 'failed' || st.status === 'error') {
+                const ds = st.result && Array.isArray(st.result.reasoningSteps) && st.result.reasoningSteps.length
+                  ? st.result.reasoningSteps.map((x) => [x.title, x.detail] as [string, string])
+                  : null;
+                setAi(ds);
+              } else {
+                timers.current.poll = setTimeout(poll, 900);
+              }
+            })
+            .catch(() => setAi(localSteps));
+        };
+        poll();
+      })
+      .catch(() => setAi(localSteps));
+
+    // 15s 超时保护：强制回退本地步骤并完成
+    timers.current.at = setTimeout(() => { animDone = true; setAi(localSteps); }, 15000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set, flash]);
 
@@ -1071,23 +1146,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const freq = FREQS.find((f) => f.id === s.addFreq) || FREQS[0];
     const schedule = addSchedule(s);
     const mb = b && s.addFreq === b.freq ? b : null;
+    const fromBarcode = !!(s.addMeta && s.addMeta.fromBarcode);
+    const meta0 = (s.addMeta || {}) as Record<string, any>;
     const pc = pickColor();
-    const tier = b ? b.tier : cat ? 3 : 2;
+    const tier = b ? b.tier : cat ? (cat.id === 'iron' ? 2 : 3) : 2;
     const drug: Drug = {
-      id: 'd_new_' + Date.now(), name, short: cat ? cat.name : b ? b.short : name.slice(0, 4), spec: b ? b.spec : cat ? cat.timing : '', colorId: pc.id, tier, drugClass: b ? b.cls : cat ? cat.name : '常规用药',
+      id: 'd_new_' + Date.now(), name, short: fromBarcode ? (meta0.short || name.slice(0, 4)) : cat ? cat.name : b ? b.short : name.slice(0, 4), spec: fromBarcode ? (meta0.spec || '') : b ? b.spec : cat ? cat.timing : '', colorId: pc.id, tier, drugClass: fromBarcode ? (meta0.categoryName || '常规用药') : b ? b.cls : cat ? cat.name : '常规用药',
       dose: s.addDose as 0.5 | 1 | 2, schedule, source: s.addMode === 'scan' ? 'app_barcode' : 'app_manual', barcode: b ? b.code : s.scannedCode ?? '',
       needsReview: false, status: 'active', since: '2026-12-18', isNew: true, adh: null,
       course: b && b.course ? b.course : undefined, noteKind: b && b.noteKind ? b.noteKind : undefined, conflicts: b && b.conflicts ? b.conflicts : [],
     };
-    const steps = aiStepsFor(s);
-    const meta = demoLabel(s.scannedCode) ? {
+    const ds = (s.addMeta && s.addMeta.aiSteps) as [string, string][] | null | undefined;
+    const steps = ds && ds.length ? ds : aiStepsFor(s);
+    const meta = !fromBarcode && demoLabel(s.scannedCode) ? {
       coolNote:pc.note, note:'扫码示例仅用于演示药名录入，时间和片数由你填写。', warn:true,
       before:'手动设置', after:schedule.map(x=>x.time).join('、'), why:['按确认页填写的时间保存提醒'],
     } : cat
       ? {
-          coolNote: pc.note, note: cat.reason, warn: false,
+          coolNote: pc.note, note: fromBarcode && meta0.note ? meta0.note : cat.reason, warn: fromBarcode ? !!meta0.warn : false,
           before: '按「' + cat.timing + '」单独设提醒', after: schedule.map(x=>x.time).join('、'),
-          why: cat.spacing.map((sp) => '与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时'),
+          why: steps.map((x) => x[1]),
           conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
         }
       : {
@@ -1166,6 +1244,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [set, addLog, flash]);
 
   const toggleRec = useCallback(async () => {
+    // 统一走真实麦克风录音（手机站点 + 电脑 + bridgeMode 都一样）
     if (stopMic.current) { stopMic.current(true); return; }
     if (micPending.current || writing.current) return;
     micPending.current = true;
@@ -1192,6 +1271,29 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const onFile = (file: File | null) => {
     if (file && !micPending.current && !stopMic.current) void sendAudio(file,file.name);
   };
+  // 试听：有录音就播放录音，否则用浏览器语音合成读预设文案
+  const previewVoice = useCallback(() => {
+    const s = stateRef.current;
+    const preview = (s.callName || '您') + '，到时间吃药啦。';
+    if (s.wav) {
+      const url = URL.createObjectURL(s.wav);
+      const a = new Audio(url);
+      a.onended = () => URL.revokeObjectURL(url);
+      a.play().catch(() => flash('无法播放录音，请重录或换浏览器'));
+      return;
+    }
+    try {
+      if (!('speechSynthesis' in window)) { flash('当前浏览器不支持语音合成'); return; }
+      speechSynthesis.cancel();
+      const voices = speechSynthesis.getVoices();
+      const zh = voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('zh'));
+      const u = new SpeechSynthesisUtterance(preview);
+      u.lang = 'zh-CN';
+      u.rate = 0.9;
+      if (zh) u.voice = zh;
+      speechSynthesis.speak(u);
+    } catch { flash('试听：' + preview); }
+  }, [flash]);
 
   const callMom = useCallback(() => {
     const s = stateRef.current;
@@ -1228,6 +1330,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     applyDemo,
     go: (tab) => set({ tab, sheet: null }),
     toggleDev: () => set({ dev: !stateRef.current.dev }),
+    toggleDemo: () => set({ showDemo: !stateRef.current.showDemo }),
     toggleStopped: () => set({ showStopped: !stateRef.current.showStopped }),
     toggleSlot: (id) => set({ openSlot: stateRef.current.openSlot === id ? null : id }),
     openEdit, saveEdit, holdDrug, allowDrug, askStopFromEdit, confirmStop,
@@ -1235,7 +1338,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openAdd, recognize, manualAdd, onBarcodeDetected, onManualCategory, submitAdd,
     editNew: () => { const id = stateRef.current.addResultId; if (id) openEdit(id); },
     closeSheet: () => { clearTimer('st'); clearTimer('at'); clearTimer('aiT'); set({ sheet: null }); },
-    toggleRec, onFile, saveSettings,
+    previewVoice, toggleRec, onFile, saveSettings,
     retryAudio: () => {
       const {wav,uploadName}=stateRef.current;
       if (wav && bridgeMode) void sendAudio(wav,uploadName,true);
@@ -1254,7 +1357,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLogFilter: (f) => set({ logFilter: f }),
     flash,
     noteText: (kind, id) => noteText(kind, id),
-    setMode: (m) => set({ mode: m, prefsDirty:true, font: m === 'self' && stateRef.current.font === 'normal' ? 'large' : stateRef.current.font, syncAt: '18:43' }),
+    setMode: (m) => {
+      const cur = stateRef.current;
+      if (m === 'self' && cur.font === 'normal') set({ mode: m, font: 'large', prevFont: 'normal', prefsDirty:true });
+      else if (m === 'family' && cur.prevFont) set({ mode: m, font: cur.prevFont, prevFont: null, prefsDirty:true });
+      else set({ mode: m, prefsDirty:true });
+    },
     setDraftDose: (v) => { const d = stateRef.current.draft; if (d) set({ draft: { ...d, dose: v as Drug['dose'] } }); },
     toggleDraftSlot: (slot) => {
       const s = stateRef.current;

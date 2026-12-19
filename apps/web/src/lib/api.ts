@@ -36,6 +36,14 @@ function readCsrf(): string {
   return candidates.length ? decodeURIComponent(cookies.find((c) => c.startsWith(candidates[0] + '='))?.split('=').slice(1).join('=') ?? '') : '';
 }
 
+// 任务状态轮询（任务在工作区层级，不在 /apps/{app}/... 下）
+async function taskStatus(taskId: string) {
+  const url = new URL(`/api/v1/workspaces/${WS}/tasks/${taskId}`, window.location.origin);
+  const res = await fetch(url.toString(), { credentials: 'include' });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
+}
+
 export const api = {
   today: () => get('/fn/today'),
   report: () => get('/fn/report_summary'),
@@ -46,4 +54,6 @@ export const api = {
   skipTask: (subTaskId: string) => post('/fn/subtask_skip', { sub_task_id: subTaskId }),
   barcodeLookup: (code: string) => get('/fn/barcode_lookup', { code }),
   aiSchedule: (payload: Record<string, unknown>) => post('/fn/ai_schedule', payload),
+  aiScheduleTask: (payload: Record<string, unknown>) => post('/fn/ai_schedule/tasks', payload),
+  taskStatus,
 };
