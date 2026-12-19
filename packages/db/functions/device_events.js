@@ -36,17 +36,17 @@ function handler(req) {
       }
     }
 
-    // 3. task_confirmed 需先 nfc_verified
+    // 3. task_confirmed 须先 nfc_verified（verification_event_id 必填且须指向本任务最近的 nfc_verified）
     const stId = payload.sub_task_id;
     if (ev.type === 'task_confirmed' && stId) {
       const verId = ev.verification_event_id ?? payload.verification_event_id;
-      if (verId) {
-        const nfc = atomhouse.query(`SELECT event_id FROM events WHERE event_id = '${String(verId).replace(/'/g, '')}' AND type = 'nfc_verified'`);
-        if (!(nfc.rows || []).length) {
-          results.push({ event_id: ev.event_id, accepted: false, reason_code: 'NFC_REQUIRED' });
-          atomhouse.log('NFC_REQUIRED ' + ev.event_id);
-          continue;
-        }
+      const nfc = verId
+        ? atomhouse.query(`SELECT event_id FROM events WHERE event_id = '${String(verId).replace(/'/g, '')}' AND type = 'nfc_verified'`)
+        : null;
+      if (!verId || !(nfc && (nfc.rows || []).length)) {
+        results.push({ event_id: ev.event_id, accepted: false, reason_code: 'NFC_REQUIRED' });
+        atomhouse.log('NFC_REQUIRED ' + ev.event_id);
+        continue;
       }
     }
 
