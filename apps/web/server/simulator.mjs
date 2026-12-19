@@ -3,7 +3,7 @@ import http from 'node:http'
 import { once } from 'node:events'
 
 export async function simulator(ip, pin) {
-  const board = {version:1, sd:1, drugs:[[101,'联调测试药',4]], items:[['18:00',101,1]], records:[]}
+  const board = {version:1, sd:1, prefs:[0,1,3,5,15,0,0,0,'妈妈'], drugs:[[101,'联调测试药',4]], items:[['18:00',101,1]], records:[]}
   let nextId=102, audioBytes=0
   const names=new Map()
   const error = status => ({status, data:{}})
@@ -37,6 +37,16 @@ export async function simulator(ip, pin) {
     if(path!=='/plan')return error(404)
     const text=data.toString()
     if(text==='read')return ok(board)
+    if(text.startsWith('prefs,')){
+      const [,rev,vol,duration,repeat,notify,mode,font,voice,...rest]=text.split(',')
+      const name=rest.join(',')
+      if(+rev!==board.prefs[0])return error(409)
+      if (!name || Buffer.byteLength(name)>63 || ![1,3,5].includes(+duration) ||
+          ![5,10].includes(+repeat) || ![15,30].includes(+notify) ||
+          !/^[0-2][01][0-2][0-3]$/.test(vol+mode+font+voice))return error(400)
+      board.prefs=[+rev+1,+vol,+duration,+repeat,+notify,+mode,+font,+voice,name]
+      return ok(board)
+    }
     if(/^erase,\d+$/.test(text)){
       const id=Number(text.slice(6))
       if(id<=9)return error(400)
@@ -69,6 +79,7 @@ export async function simulator(ip, pin) {
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   return {
+    close:()=>server.close(),
     port:server.address().port,
     inspect:()=>({...board,audioBytes}),
     confirm(time) {

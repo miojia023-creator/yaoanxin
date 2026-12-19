@@ -27,9 +27,10 @@ import {
   type SlotId,
 } from '@yaoanxin/contracts';
 import { board, bridgeMode, readConfirmations, readDrugs, writeDrug, beijing, colorMap } from '../lib/edgitalk/adapter';
-import type { Snapshot } from '../lib/edgitalk/device.mjs';
+import { colors as deviceColors, toWav, nextReminder, displayMinute, type Preferences, type Snapshot } from '../lib/edgitalk/device.mjs';
 import { record } from '../lib/edgitalk/voice';
 import { api } from '../lib/api';
+import demoBarcodes from '../lib/demoBarcodes.json';
 import { DEMO_CATEGORIES } from '@yaoanxin/rules';
 
 export type Mode = 'family' | 'self';
@@ -41,6 +42,9 @@ export type LogFilter = 'all' | 'taken' | 'missed' | 'blocked' | 'stopped';
 
 export interface State {
   boardData?: Snapshot;
+  prefsRev?: number;
+  prefsDirty?: boolean;
+  savingPrefs?: boolean;
   boardError?: string;
   narrow: boolean;
   dev: boolean;
@@ -51,6 +55,9 @@ export interface State {
   recState: 'idle' | 'recording' | 'done';
   recSec: number;
   uploadName: string;
+  audioPhase?: 'idle' | 'converting' | 'sending' | 'local' | 'done' | 'error';
+  audioError?: string;
+  wav?: Blob;
   volume: string;
   remindMin: number;
   repeatMin: number;
@@ -83,6 +90,7 @@ export interface State {
   addName: string;
   addDose: number;
   addFreq: string;
+  addTimes?: Partial<Record<SlotId,string>>;
   addResultId: string | null;
   addMeta: Record<string, unknown> | null;
   aiIdx: number;
@@ -97,6 +105,39 @@ export interface State {
 }
 
 type LogEntry = { t: string; drug: string; color: ColorId; type: string; ev: string; short: string; detail?: string; src: string };
+
+const volumes=['low','mid','high'] as const;
+const fonts=['normal','large','xl'] as const;
+const voices=['preset1','preset2','record','upload'];
+function restorePrefs(p: Preferences): Partial<State> {
+  const [prefsRev,volume,remindMin,repeatMin,notifyMin,mode,font,voice,callName]=p;
+  return {prefsRev,volume:volumes[volume],remindMin,repeatMin,notifyMin,
+    mode:mode?'self':'family',font:fonts[font],voice:voices[voice],callName,prefsDirty:false};
+}
+
+function addSchedule(s: State) {
+  const freq = FREQS.find(f=>f.id===s.addFreq) ?? FREQS[0];
+  return freq.slots.map(slot=>{
+    const def = SLOTS.find(x=>x.id===slot)!;
+    return { slot, time:s.addTimes?.[slot] ?? def.def };
+  });
+}
+
+function demoLabel(code: string | null) {
+  return demoBarcodes.find(item=>item.code===code || item.originalScan===code);
+}
+
+function customSteps(s: State): [string,string][] | undefined {
+  if (bridgeMode || demoLabel(s.scannedCode) || Object.keys(s.addTimes ?? {}).length) {
+    return [['核对药品',s.addName],['核对提醒时间',addSchedule(s).map(x=>x.time).join('、')],['保存计划',bridgeMode?'等待设备确认':'保存到当前页面']];
+  }
+}
+
+function scheduleError(rows: {time:string}[]) {
+  if (!rows.length || rows.some(r=>!/^([01]\d|2[0-3]):[0-5]\d$/.test(r.time))) return '请完整填写提醒时间';
+  if (new Set(rows.map(r=>r.time)).size !== rows.length) return '同一药物的提醒时间不能重复';
+  return '';
+}
 
 const cloneDrugs = (list: Drug[]) => list.map((d) => ({ ...d, schedule: d.schedule.map((s) => ({ ...s })) }));
 
@@ -127,7 +168,7 @@ function fresh(): Partial<State> {
     addCategory: null,
     addName: '',
     addDose: 1,
-    addFreq: 'qd_m',
+    addTimes: {}, addFreq: 'qd_m',
     addResultId: null,
     addMeta: null,
     aiIdx: 0,
@@ -142,7 +183,11 @@ function fresh(): Partial<State> {
 }
 
 const PALETTE = Object.keys(DRUG_COLORS) as ColorId[];
-const col = (id: ColorId) => DRUG_COLORS[id] || DRUG_COLORS.red;
+const col = (id: ColorId) => {
+  const base=DRUG_COLORS[id] || DRUG_COLORS.red;
+  const index=colorMap.indexOf(id);
+  return bridgeMode && index>=0 ? {...base,hex:deviceColors[index]} : base;
+};
 
 const DOSE_KEY = (n: number) => DOSE_LABEL[String(n)] ?? String(n);
 
@@ -151,14 +196,22 @@ export function deriveVals(s: State) {
   const narrow = s.narrow;
   const wide = !narrow;
   const edgeLogs=s.boardData?readConfirmations(s.boardData):[];
-  const day=beijing().slice(0,10);
+  const changes=s.boardData?.changes?.map(([at,id,kind,daily])=>{
+    const info=s.boardData!.drugs.find(d=>d[0]===id);
+    return {at,id,kind,t:at ? displayMinute(at).slice(5) : '时间未同步',
+      drug:info?.[1] ?? '药物资料缺失',color:colorMap[info?.[2] ?? 7] ?? 'white',
+      type:kind===3?'stopped':'plan',ev:kind===1?'新增':kind===2?'调整':'停用',
+      short:daily?'每日 '+daily+' 次提醒':'已移除设备提醒',src:'安心胶囊'};
+  });
+  const clock=s.boardData?.now ? displayMinute(s.boardData.now) : beijing();
+  const day=clock.slice(0,10);
   const edgeTitle=bridgeMode==='sim'?'模拟设备':'安心胶囊';
-  const edgeStatus=s.boardError || (!s.boardData?'正在连接':('已同步 · 计划版本 '+s.boardData.version));
+  const edgeStatus=s.boardError || (s.boardData?.now===0?'等待设备校时':!s.boardData?'正在连接':s.boardData.version!==s.planVer?'设备计划已变化，请关闭编辑后重新读取':('已同步 · 计划版本 '+s.boardData.version));
   const active = s.drugs.filter((d) => d.status === 'active');
   const effective = active.filter((d) => !d.needsReview);
   const review = active.filter((d) => d.needsReview);
   const alertOn = s.alert && s.resolved !== 'skipped';
-  const now = bridgeMode ? beijing().slice(11) : s.alert && s.pastWindow ? '22:10' : '18:42';
+  const now = bridgeMode ? clock.slice(11) : s.alert && s.pastWindow ? '22:10' : '18:42';
   const self = s.mode === 'self';
   const W = self ? '您' : s.callName || '家人';
 
@@ -216,7 +269,7 @@ export function deriveVals(s: State) {
   const slots = SLOTS.map((sl) => {
     let step = 0;
     const list = effective.filter((d) => hasSlot(d, sl.id));
-    const slotLabel=bridgeMode && list.length ? list.map(d=>slotTime(d,sl.id)).join(' / ') : sl.def;
+    const slotLabel=list.length ? [...new Set(list.map(d=>slotTime(d,sl.id)))].sort().join(' / ') : sl.def;
     const tasks = list.map((d) => {
       const st = statusOf(d, sl.id);
       const c = col(d.colorId);
@@ -278,13 +331,9 @@ export function deriveVals(s: State) {
   }
 
   if(bridgeMode){
-    const currentTime=beijing().slice(11);
-    const upcoming=effective.flatMap(d=>d.schedule.map(({slot,time})=>({d,slot,time})))
-      .filter(x=>x.time>currentTime && statusOf(x.d,x.slot).s!=='taken')
-      .sort((a,b)=>a.time.localeCompare(b.time));
-    const next=upcoming[0];
-    nowCard=next ? {show:true,eyebrow:'下一次 · '+next.time,name:next.d.name,
-      hex:col(next.d.colorId).hex,sub:DOSE_KEY(next.d.dose),line:edgeTitle+' · '+edgeStatus,glow:'rgba(142,78,198,0.2)'}:{show:false};
+    const next=!s.boardError && s.boardData && nextReminder(s.boardData);
+    nowCard=next ? {show:true,eyebrow:(next.tomorrow?'明天服药 · ':'下次服药 · ')+next.time,name:next.name,
+      hex:next.hex,sub:next.pills+' 粒',line:edgeTitle+' · '+edgeStatus,glow:'rgba(10,108,219,0.12)'}:{show:false};
   }
   // 安心胶囊
   const bat = s.remoteBattery ?? s.battery;
@@ -330,17 +379,21 @@ export function deriveVals(s: State) {
   }));
   const ums = bridgeMode ? effective.flatMap(d=>d.schedule.map(x=>({label:SLOTS.find(sl=>sl.id===x.slot)!.label, time:x.time,items:[{hex:col(d.colorId).hex}],count:'1 种',hasSub:false,sub:''}))).sort((a,b)=>a.time.localeCompare(b.time)) : SLOTS.map((sl) => {
     const inSlot = effective.filter((d) => hasSlot(d, sl.id));
-    const early = inSlot.filter((d) => slotTime(d, sl.id) !== sl.def);
+    const times = [...new Set(inSlot.map(d=>slotTime(d,sl.id)))].sort();
     const items = inSlot.map((d) => ({ hex: col(d.colorId).hex }));
     return {
-      label: sl.label, time: sl.def, items, count: items.length ? items.length + ' 种' : '无',
-      hasSub: early.length > 0,
-      sub: early.map((d) => slotTime(d, sl.id) + ' 先吃' + (d.short || d.name)).join('，') + (early.length ? '，' + sl.def + ' 再吃其余' : ''),
+      label: sl.label, time: times.includes(sl.def) ? sl.def : times[0] ?? sl.def, items, count: items.length ? items.length + ' 种' : '无',
+      hasSub: times.length > 1,
+      sub: times.map(t=>t+' '+inSlot.filter(d=>slotTime(d,sl.id)===t).map(d=>d.short||d.name).join('、')).join('，'),
     };
   }).filter((u) => u.items.length > 0);
-  const umsCount = ums.length;
+  const umsCount = bridgeMode && s.boardData ? s.boardData.items.filter(r=>r[1]>9).length : ums.length;
   const naiveTimes = effective.reduce((n, d) => n + d.schedule.length, 0);
-  const stoppedList = s.stopped.map((x) => ({ name: x.name, hex: col(x.colorId).hex, line: x.stoppedAt + ' 停用 · ' + col(x.colorId).name + '色贴纸已失效 · 色号冷却到 ' + x.colorCooldownUntil }));
+  const stoppedList = changes ? changes.filter((c,i,all)=>c.kind===3 &&
+    all.findIndex(x=>x.id===c.id)===i && !s.boardData!.items.some(item=>item[1]===c.id))
+    .map(c=>({name:c.drug,hex:col(c.color).hex,line:c.t+' 停用'}))
+    : s.stopped.map(x=>({name:x.name,hex:col(x.colorId).hex,line:bridgeMode ? '已停用' :
+      x.stoppedAt+' 停用 · '+col(x.colorId).name+'色贴纸已失效 · 色号冷却到 '+x.colorCooldownUntil}));
 
   // 编辑
   let ed: Record<string, unknown> = { title: '', doses: [], slotOpts: [], times: [], notBlocked: true, blocked: false };
@@ -358,10 +411,10 @@ export function deriveVals(s: State) {
       conflicts: (d.conflicts || []).map(cfStyle), cfCount: (d.conflicts || []).length,
       blockHead: '建议' + W + '先别吃' + (d.short || d.name),
       blockBody: W + (d.scannedAt || '').replace('今天 ', '今天 ') + ' 在安心胶囊上扫了这盒药（多半是自己买来治膝盖疼的）。它和正在吃的华法林、以及肾功能情况都有冲突。',
-      saveLabel: d.needsReview ? '确认，开始提醒' : '保存并同步到安心胶囊',
+      saveLabel: !bridgeMode ? '保存到当前页面' : d.needsReview ? '确认，开始提醒' : '保存并同步到安心胶囊',
       doses: [0.5, 1, 2].map((v) => ({ value: v, label: DOSE_KEY(v), half: v === 0.5, on: dr.dose === v })),
-      slotOpts: SLOTS.map((sl) => ({ id: sl.id, label: sl.label, on: !!dr.slots[sl.id] })),
-      times: SLOTS.filter((sl) => dr.slots[sl.id]).map((sl) => ({ id: sl.id, label: sl.label, time: dr.slots[sl.id] })),
+      slotOpts: SLOTS.map((sl) => ({ id: sl.id, label: sl.label, on: sl.id in dr.slots })),
+      times: SLOTS.filter((sl) => sl.id in dr.slots).map((sl) => ({ id: sl.id, label: sl.label, time: dr.slots[sl.id] })),
       id: d.id,
     };
   }
@@ -382,24 +435,23 @@ export function deriveVals(s: State) {
       hasConflicts: (m.conflicts || []).length > 0,
       todo: (m.todo || []).map((x: { t: string; d: string; btn: string; act: string }, i: number) => ({ n: String(i + 1), t: x.t, d: x.d, btn: x.btn, hasBtn: !!x.btn, act: x.act })),
       hasTodo: (m.todo || []).length > 0,
-      headTitle: m.severe ? '已加入计划 · ' + (m.conflicts || []).filter((x: { level: string }) => x.level === '需确认' || x.level === '高风险').length + ' 项要请医生确认' : '已生效，已同步到安心胶囊',
-      headSub: '已同步到安心胶囊 · 明天 ' + (rd.schedule[0]?.time || '') + ' 第一次提醒', headBg: m.severe ? '#F5A524' : '#00A396',
+      headTitle: m.severe ? '已加入计划 · ' + (m.conflicts || []).filter((x: { level: string }) => x.level === '需确认' || x.level === '高风险').length + ' 项要请医生确认' : bridgeMode ? '已同步到'+edgeTitle : '已加入当前演示计划',
+      headSub: '每日提醒时间 ' + rd.schedule.map(x=>x.time).sort().join('、'), headBg: m.severe ? '#F5A524' : '#00A396',
       courseText: m.course ? ' · 疗程 ' + m.course.days + ' 天（' + m.course.start + '–' + m.course.end + '）' : '',
       plan: SLOTS.map((sl) => {
         const inSlot = effective.filter((d) => hasSlot(d, sl.id));
         const isIn = hasSlot(rd, sl.id);
-        const others = inSlot.filter((d) => d.id !== rd.id).length;
-        const tm = slotTime(rd, sl.id);
-        const note = !isIn ? '' : tm !== sl.def ? tm + ' 先单独吃' + (rd.short || rd.name) + '，' + sl.def + ' 再吃其余 ' + others + ' 种' : (others ? '新药和其他 ' + others + ' 种一起吃' : '新药单独吃');
-        return { label: sl.label, time: isIn && tm !== sl.def ? tm + ' / ' + sl.def : sl.def, hasNote: isIn, note, items: inSlot.map((d) => ({ hex: col(d.colorId).hex, ring: d.id === rd.id ? '0 0 0 3px #FFFFFF, 0 0 0 5px #0A6CDB' : 'inset 0 0 0 1.5px rgba(0,0,0,0.18)' })) };
+        const times = [...new Set(inSlot.map(d=>slotTime(d,sl.id)))].sort();
+        const note = isIn ? (rd.short || rd.name) + ' · ' + slotTime(rd, sl.id) : '';
+        return { label: sl.label, time: times.join(' / '), hasNote: isIn, note, items: inSlot.map((d) => ({ hex: col(d.colorId).hex, ring: d.id === rd.id ? '0 0 0 3px #FFFFFF, 0 0 0 5px #0A6CDB' : 'inset 0 0 0 1.5px rgba(0,0,0,0.18)' })) };
       }).filter((p) => p.items.length > 0),
     };
   }
 
   const step = s.addStep;
   const stepNo = step === 'scan' ? 1 : step === 'confirm' ? 2 : 3;
-  const peek = barcodes[s.scanIdx % barcodes.length] || barcodes[0];
-  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? barcodes.find((b) => b.name === s.addName)?.ai || fallbackAiSteps(s) : []) as [string, string][];
+  const sample = s.addMode==='scan' && demoLabel(s.scannedCode);
+  const aiStepsSrc = (s.sheet === 'add' && s.addStep === 'thinking' ? customSteps(s) ?? barcodes.find((b) => b.name === s.addName)?.ai ?? fallbackAiSteps(s) : []) as [string, string][];
   const steps = aiStepsSrc.map((x, i) => {
     const done = i < s.aiIdx;
     const act = i === s.aiIdx;
@@ -410,14 +462,17 @@ export function deriveVals(s: State) {
   });
   const add = {
     steps, existing: effective.filter((d) => !d.isNew).length,
-    title: { scan: '扫码录药', confirm: s.addMode === 'manual' ? '手动录药' : '确认药品', thinking: 'AI 排班中', result: '录好了' }[step] || '',
+    title: { scan: '扫码录药', confirm: s.addMode === 'manual' ? '手动录药' : '确认药品', thinking: sample ? '保存演示提醒' : 'AI 排班中', result: '录好了' }[step] || '',
     stepNo, p1: '#0A6CDB', p2: stepNo >= 2 ? '#0A6CDB' : '#E1E8F2', p3: stepNo >= 3 ? '#0A6CDB' : '#E1E8F2',
     isScan: step === 'scan', isConfirm: step === 'confirm', isThinking: step === 'thinking', isResult: step === 'result' && !!rd,
-    fromScan: s.addMode === 'scan' && !!s.scanned, isManual: s.addMode === 'manual',
+    fromScan: s.addMode === 'scan' && !!(s.scanned || s.scannedCode), isManual: s.addMode === 'manual',
+    isSample: !!sample,
     scanMissed: s.scanMissed, scannedCode: s.scannedCode, categories: DEMO_CATEGORIES,
-    code: s.scanned ? s.scanned.code : peek?.code || '', scanHint: '正在识别…',
-    name: s.addName, specFull: s.scanned ? s.scanned.specFull : '', label: s.scanned ? s.scanned.label : '', r,
+    code: s.scannedCode ?? s.scanned?.code ?? '', scanHint: '正在识别…',
+    name: s.addName, specFull: s.scanned?.specFull ?? s.addMeta?.specFull, label: s.scanned?.label ?? s.addMeta?.label, r,
     doses: [0.5, 1, 2].map((v) => ({ value: v, label: DOSE_KEY(v), half: v === 0.5, on: s.addDose === v })),
+    addTimes: s.addTimes,
+    times: addSchedule(s).map(x=>({...x, label:SLOTS.find(y=>y.id===x.slot)!.label})),
     freqs: FREQS.map((f) => ({ label: f.label, id: f.id, on: s.addFreq === f.id })),
     submitBg: s.addName.trim() ? '#0A6CDB' : '#A9CCF5',
   };
@@ -457,7 +512,8 @@ export function deriveVals(s: State) {
   const nm = s.callName || '您';
   const opt = (key: string, list: [string | number, string, string?][]) => list.map((it) => ({ label: it[1], size: it[2] || '17px', on: s[key as keyof State] === it[0], value: it[0] }));
   const set = {
-    sync: bridgeMode?edgeTitle+' · '+edgeStatus:'改动已同步到安心胶囊 · ' + s.syncAt,
+    prefsReady:s.prefsRev!==undefined, prefsDirty:s.prefsDirty, savingPrefs:s.savingPrefs,
+    sync: bridgeMode?edgeTitle+' · '+edgeStatus:'未连接开发板 · 当前为演示模式',
     modeOpts: ([['family', '我是家人 / 照护人', '帮长辈管药，有情况第一时间知道'], ['self', '我自己用', '我是吃药的人，字更大、说法更直接']] as [Mode, string, string][]).map((it) => ({ label: it[1], sub: it[2], on: s.mode === it[0], value: it[0] })),
     nameTitle: self ? '安心胶囊怎么称呼您？' : '安心胶囊怎么称呼 TA？',
     callName: s.callName,
@@ -466,19 +522,20 @@ export function deriveVals(s: State) {
     voiceCards: [
       { id: 'preset1', title: '预设声音 1 · 温和女声', sub: '真人录制，语速慢、吐字清楚', canPlay: true },
       { id: 'preset2', title: '预设声音 2 · 亲切男声', sub: '真人录制，声音沉稳', canPlay: true },
-      { id: 'record', title: '自己录一段', sub: s.recState === 'done' ? '已录好 0:' + String(s.recSec).padStart(2,'0') + ' · 已同步到安心胶囊' : '家人的声音最安心', canPlay: s.recState === 'done' },
-      { id: 'upload', title: '上传音频文件', sub: s.uploadName ? s.uploadName : 'mp3 / m4a / wav，30 秒以内', canPlay: !!s.uploadName },
+      { id: 'record', title: '自己录一段', sub: bridgeMode ? '录制 1–30 秒，停止后自动转为 WAV 并发送到设备' : '录制 1–30 秒，停止后在本机转为 WAV', canPlay:false },
+      { id: 'upload', title: '上传音频文件', sub: 'MP3 / M4A / WAV 等，至少 1 秒，超过 59 秒自动截取前 59 秒', canPlay:false },
     ].map((v) => ({ ...v, on: s.voice === v.id, bd: s.voice === v.id ? '#0A6CDB' : '#D6DFEC', bg: s.voice === v.id ? '#EAF4FF' : '#FFFFFF', radioBd: s.voice === v.id ? '#0A6CDB' : '#A9B6C8', radioFill: s.voice === v.id ? '#0A6CDB' : '#FFFFFF' })),
-    isRecord: s.voice === 'record', isUpload: s.voice === 'upload',
+    isRecord: s.voice === 'record', isUpload: s.voice === 'upload', recording:s.recState==='recording',
     recLabel: s.recState === 'recording' ? '正在录音… 点一下停止' : s.recState === 'done' ? '重新录一段' : '点一下开始录音',
-    recHint: s.recState === 'recording' ? '已录 0:' + String(s.recSec).padStart(2,'0') + '　对着手机说：「' + nm + '，到时间吃药啦」' : s.recState === 'done' ? '录好了，已同步到安心胶囊' : '对着手机说一句：「' + nm + '，到时间吃药啦」，10 秒以内',
+    recHint: s.recState === 'recording' ? '已录 ' + s.recSec + ' 秒，30 秒自动停止' : '对着麦克风说：「' + nm + '，到时间吃药啦」',
     recBg: s.recState === 'recording' ? '#D92D20' : '#00796F', recGlow: s.recState === 'recording' ? 'rgba(217,45,32,0.18)' : 'rgba(0,121,111,0.15)',
-    uploadText: s.uploadName ? '已上传：' + s.uploadName + ' · 已同步到安心胶囊' : '还没有选择文件。可以上传家人提前录好的语音。',
+    audioBusy: s.audioPhase==='converting' || s.audioPhase==='sending',
+    audioPhase:s.audioPhase, audioError:s.audioError, wav:s.wav, uploadName:s.uploadName,
     volOpts: opt('volume', [['low', '小'], ['mid', '中'], ['high', '大']]),
     remindOpts: opt('remindMin', [[1, '1 分钟'], [3, '3 分钟'], [5, '5 分钟']]),
     repeatOpts: opt('repeatMin', [[5, '5 分钟'], [10, '10 分钟']]),
     notifyOpts: opt('notifyMin', [[15, '15 分钟'], [30, '30 分钟']]),
-    notifyTitle: self ? '多久没吃，通知家人' : '多久没吃，通知我',
+    notifyTitle: bridgeMode ? '多久未确认后停止重复提醒并进入核对' : self ? '多久没吃，通知家人' : '多久没吃，通知我',
     fontOpts: opt('font', [['normal', '标准', '17px'], ['large', '大', '20px'], ['xl', '特大', '24px']]),
   };
 
@@ -500,7 +557,9 @@ export function deriveVals(s: State) {
   const stateLogs: LogEntry[] = s.alert
     ? [{ t: '12-18 18:30', drug: '华法林钠片', color: 'red', type: 'missed', ev: '漏服', short: '高危，已通知你', src: '安心胶囊 S6 + AI' }]
     : [{ t: '12-18 18:07', drug: '华法林钠片', color: 'red', type: 'taken', ev: '已服', short: '晚 · 1 片', src: '安心胶囊 S4' }];
-  const allLogs = bridgeMode ? [...edgeLogs,...s.extraLogs].sort((a,b)=>b.t.localeCompare(a.t)) : s.extraLogs.concat(stateLogs, seedLogs as unknown as LogEntry[]);
+  const allLogs:LogEntry[] = bridgeMode ? (changes ?
+    [...edgeLogs,...changes].sort((a,b)=>b.at-a.at)
+    : [...edgeLogs,...s.extraLogs].sort((a,b)=>b.t.localeCompare(a.t))) : s.extraLogs.concat(stateLogs, seedLogs as unknown as LogEntry[]);
   const FL: [LogFilter, string][] = [['all', '全部'], ['taken', '已服'], ['missed', '漏服'], ['blocked', '拦截'], ['stopped', '停药和调整']];
   const logFilters = FL.map((f) => ({ label: f[1], id: f[0], on: s.logFilter === f[0] }));
   const LT: Record<string, [string, string]> = {
@@ -516,7 +575,7 @@ export function deriveVals(s: State) {
     usage: SLOTS.filter((sl) => hasSlot(d, sl.id)).map((sl) => sl.label + ' ' + slotTime(d, sl.id)).join('、') + ' · 每次 ' + DOSE_KEY(d.dose),
     tier: TIER_LABEL[d.tier].label, since: d.since.slice(2), adh: d.adh != null ? d.adh + '%' : '新增',
   }));
-  const combos = SLOTS.map((sl) => ({ label: sl.label, time: sl.def, actual: sl.actual, names: effective.filter((d) => hasSlot(d, sl.id)).map((d) => d.name).join(' + ') || '—' }));
+  const combos = SLOTS.map((sl) => ({ label: sl.label, time: [...new Set(effective.filter(d=>hasSlot(d,sl.id)).map(d=>slotTime(d,sl.id)))].sort().join(' / ') || '—', actual: bridgeMode ? '—' : sl.actual, names: effective.filter((d) => hasSlot(d, sl.id)).map((d) => d.name).join(' + ') || '—' }));
   const reportWarf = bridgeMode ? edgeTitle+' · '+edgeLogs.length+' 条确认记录' : s.alert
     ? s.resolved === 'skipped'
       ? '华法林钠片 12-18 晚漏服 1 次，家属远程跳过、未补服（遵循禁双倍规则）；30 天依从率 96%，建议复查 INR。'
@@ -566,6 +625,10 @@ export function deriveVals(s: State) {
     nav: { today: navOf('today'), plan: navOf('plan'), report: navOf('report'), settings: navOf('settings') },
     demos: DEMOS.map((d) => ({ id: d[0], label: d[1], on: s.demo === d[0] })),
     dev: s.dev,
+    lockedReminders: s.boardData?.items.filter(([,id])=>id>9 && !effective.some(d=>d.id==='edge:'+id)).map(([time,id,n])=>{
+      const info=s.boardData!.drugs.find(d=>d[0]===id);
+      return {time, name:info?.[1] ?? '药物资料缺失', dose:n, hex:col(colorMap[info?.[2] ?? id-1] ?? 'white').hex};
+    }) ?? [],
     edgeMode: bridgeMode, edgeTitle, edgeStatus, edgeRecords: edgeLogs.length,
     now, takenCount, dueTotal,
     lowBat: low, hw, planVer: s.planVer,
@@ -574,7 +637,7 @@ export function deriveVals(s: State) {
     nowCard,
     hasReview: review.length > 0, reviewName: review.length ? review[0].name : '',
     slots, activeCount: effective.length, drugRows, umsCount, naiveTimes, aiTotal: effective.length, reviewCards, ums,
-    stoppedList, showStopped: s.showStopped, stoppedLabel: (s.showStopped ? '收起' : '已停用的药') + ' · ' + s.stopped.length + ' 种',
+    stoppedList, showStopped: s.showStopped, stoppedLabel: (s.showStopped ? '收起' : '已停用的药') + ' · ' + stoppedList.length + ' 种',
     showFab: narrow && (s.tab === 'today' || s.tab === 'plan'),
     showEdit: !!editing, ed, showAdd: s.sheet === 'add', add,
     showStop: !!sd, stop,
@@ -622,6 +685,8 @@ interface Ctx {
     closeSheet: () => void;
     toggleRec: () => void;
     onFile: (f: File | null) => void;
+    saveSettings: () => void;
+    retryAudio: () => void;
     onName: (v: string) => void;
     onCallName: (v: string) => void;
     setWinIn: () => void;
@@ -742,7 +807,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if(cancelled || writing.current || stateRef.current.boardData!==before)return;
         const s=stateRef.current;
         const patch:Partial<State>={boardData:data, boardError:data.sd?'':'SD 卡未就绪', syncAt:beijing().slice(11)};
-        if(data.sd && (!before || s.planVer!==data.version) && !s.sheet && !s.stopId){
+        if (data.sd && data.prefs && !s.prefsDirty && s.prefsRev!==data.prefs[0])
+          Object.assign(patch,restorePrefs(data.prefs));
+        if(data.sd && (!before || s.planVer!==data.version || JSON.stringify(before.items)!==JSON.stringify(data.items) || JSON.stringify(before.drugs)!==JSON.stringify(data.drugs)) && !s.sheet && !s.stopId){
           const {drugs,skipped}=readDrugs(data,s.drugs);
           patch.drugs=drugs;
           patch.planVer=data.version;
@@ -760,13 +827,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       cancelled=true;
       clearInterval(timer);
       document.removeEventListener('visibilitychange',poll);
-      stopMic.current?.(false);
     };
   },[set,flash]);
 
   async function syncDrug(drug:Drug,action:'add'|'edit'|'stop'){
     const base=editing.current;
-    if(base && base.version!==stateRef.current.planVer){flash('计划已更新，请关闭编辑后重新读取');return false;}
+    if(base && (base.version!==stateRef.current.planVer || base.version!==stateRef.current.boardData?.version)){flash('计划已更新，请关闭编辑后重新读取');return false;}
     if(!base || !base.sd || stateRef.current.boardError){flash('等待设备连接和 SD 卡就绪');return false}
     if(writing.current){flash('正在同步，请稍候');return false}
     writing.current=true;
@@ -782,21 +848,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }finally{writing.current=false}
   }
 
-  async function sendAudio(blob:Blob|null, name?:string){
-    if(!blob || writing.current){
-      set({recState:'idle'});
-      flash(blob?'正在同步，请稍候':'录音中断，未上传');
+  async function saveSettings() {
+    const s=stateRef.current;
+    if (!bridgeMode || s.prefsRev===undefined || writing.current) return;
+    // 停止录音后要立即上传，避免设置写入占用设备。
+    if (micPending.current || stopMic.current) { flash('请在录音上传后保存设置'); return; }
+    const prefs:Preferences=[s.prefsRev,volumes.findIndex(v=>v===s.volume),s.remindMin,
+      s.repeatMin,s.notifyMin,s.mode==='self'?1:0,fonts.indexOf(s.font),voices.indexOf(s.voice),s.callName.trim()];
+    writing.current=true;
+    set({savingPrefs:true});
+    try {
+      const result=await board.savePrefs(prefs);
+      const current=stateRef.current;
+      // Changes made while the request was in flight still need a save.
+      const changed=current.callName!==s.callName || current.font!==s.font || current.volume!==s.volume ||
+        current.mode!==s.mode || current.voice!==s.voice || current.repeatMin!==s.repeatMin ||
+        current.notifyMin!==s.notifyMin || current.remindMin!==s.remindMin;
+      set({prefsRev:result.prefs![0],prefsDirty:changed,
+        ...(changed?{}:{callName:prefs[8]}),boardData:result,boardError:''});
+      flash(changed?'上次设置已保存，请保存新改动':'设置已写入设备 SD 卡');
+    } catch (e) {
+      flash(e instanceof Error ? e.message : '设备未确认设置，请重试');
+    } finally { writing.current=false; set({savingPrefs:false}); }
+  }
+
+  async function sendAudio(blob: Blob | null, name?: string, retry = false) {
+    if (!blob) {
+      set({recState:'idle', audioPhase:'error', audioError:'录音已取消，没有发送音频。'});
       return;
     }
-    writing.current=true;
-    try{
-      await board.uploadVoice(blob);
-      set({recState:name?'idle':'done',uploadName:name||'',syncAt:beijing().slice(11)});
-      flash('提示音已同步到安心胶囊');
-    }catch(e){
-      set({recState:'idle'});
-      flash(e instanceof Error?e.message:'录音上传失败');
-    }finally{writing.current=false}
+    if (writing.current) { flash('正在同步，请稍候'); return; }
+    writing.current = true;
+    let wav: Blob | undefined;
+    try {
+      set({audioPhase:'converting', audioError:'', wav:undefined, uploadName:name || '', recState:'idle'});
+      wav = retry ? blob : await toWav(blob);
+      const result = {
+        wav, recState:name ? 'idle' as const : 'done' as const,
+        recSec:Math.round((wav.size-44)/32000),
+      };
+      if (!bridgeMode) {
+        set({...result, audioPhase:'local'});
+        return;
+      }
+      set({...result, audioPhase:'sending'});
+      await board.uploadWav(wav);
+      set({audioPhase:'done', syncAt:beijing().slice(11)});
+    } catch (e) {
+      const message = e instanceof Error ? e.message : '请检查音频或网络连接';
+      set({audioPhase:'error', audioError:(wav ? '设备未确认上传。' : '转换失败，未上传。') + message});
+    } finally { writing.current = false; }
   }
 
   const addLog = useCallback((e: Omit<LogEntry, 't'>) => {
@@ -860,17 +961,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (id === 'scan') openAdd({ simulate: true });
     if (id === 'add') {
       const b = barcodes[0];
-      set({ sheet: 'add', addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addFreq: b.freq, scanIdx: 1, addResultId: null });
+      set({ sheet: 'add', addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addTimes: {}, addFreq: b.freq, scanIdx: 1, addResultId: null });
       timers.current.at = setTimeout(() => submitAdd(), 30);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set]);
 
   // ---------- 扫码录药 ----------
+  const scanSession = useRef(0);
   const openAdd = useCallback((opts?: { simulate?: boolean }) => {
+    scanSession.current++;
     if(bridgeMode)editing.current=stateRef.current.boardData??null;
     clearTimer('st'); clearTimer('at');
-    set({ sheet: 'add', addStep: 'scan', addMode: 'scan', scanIdx: 0, scanned: null, scannedCode: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addFreq: 'qd_m', addResultId: null, addMeta: null });
+    set({ sheet: 'add', addStep: 'scan', addMode: 'scan', scanIdx: 0, scanned: null, scannedCode: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addTimes: {}, addFreq: 'qd_m', addResultId: null, addMeta: null });
     if (opts?.simulate) timers.current.st = setTimeout(() => recognize(), 2600);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set]);
@@ -880,40 +983,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const s = stateRef.current;
     if (s.sheet !== 'add' || s.addStep !== 'scan') return;
     const b = barcodes[s.scanIdx % barcodes.length];
-    set({ addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addFreq: b.freq, scanIdx: s.scanIdx + 1 });
+    set({ addStep: 'confirm', addMode: 'scan', scanned: b, addName: b.name, addDose: b.dose, addTimes: {}, addFreq: b.freq, scanIdx: s.scanIdx + 1 });
   }, [set]);
 
-  // 真实相机识别到条码 → 查真实数据库（barcode_lookup）；未命中 → 手动选类别
+  // 印刷示例仅匹配已核对的完整码值，不按药名或条码前缀猜测。
   const onBarcodeDetected = useCallback((code: string) => {
     const s = stateRef.current;
     if (s.sheet !== 'add' || s.addStep !== 'scan') return;
+    clearTimer('st');
+    const session = ++scanSession.current;
+    const sample = demoLabel(code);
+    if (sample) {
+      set({addStep:'confirm', addMode:'scan', scannedCode:code, scanned:null, scanMissed:false,
+        addName:sample.name, addDose:0, addFreq:'qd_m', addTimes:{morning:''}, addMeta:null});
+      return;
+    }
     api
       .barcodeLookup(code)
       .then((d: { ok?: boolean; name?: string; spec?: string; specFull?: string; label?: string; dose?: number; freq?: string; warn?: boolean; note?: string; course?: unknown; conflicts?: unknown; ai?: unknown; todo?: unknown }) => {
         const cur = stateRef.current;
-        if (cur.sheet !== 'add' || cur.addStep !== 'scan') return;
+        if (session!==scanSession.current || cur.sheet !== 'add' || cur.addStep !== 'scan' || cur.scanMissed) return;
         if (d && d.ok && d.name) {
           set({
-            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addDose: (d.dose ?? 1) as number, addFreq: d.freq ?? 'qd_m',
+            addStep: 'confirm', addMode: 'scan', scannedCode: code, addName: d.name, addDose: (d.dose ?? 1) as number, addTimes: {}, addFreq: d.freq ?? 'qd_m',
             addMeta: { fromBarcode: true, specFull: d.specFull, label: d.label, note: d.note, warn: d.warn, course: d.course, conflicts: d.conflicts, ai: d.ai, todo: d.todo },
           });
         } else {
           set({ scanMissed: true, scannedCode: code });
         }
       })
-      .catch(() => set({ scanMissed: true }));
+      .catch(() => {
+        const cur=stateRef.current;
+        if (session===scanSession.current && cur.sheet==='add' && cur.addStep==='scan')
+          set({ scanMissed:true, scannedCode:code });
+      });
   }, [set]);
 
   // 手动选类别（demo 5 大类）→ 确认
   const onManualCategory = useCallback((id: string) => {
     const cat = DEMO_CATEGORIES.find((c) => c.id === id);
     if (!cat) return;
-    set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: id, addName: cat.name, addDose: 1, addFreq: 'qd_m', addMeta: { demoCategory: cat } });
+    set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: id, addName: cat.name, addDose: 1, addTimes: {[cat.slot]:cat.time}, addFreq: FREQS.find(f=>f.slots.length===1 && f.slots[0]===cat.slot)?.id ?? 'qd_m', addMeta: { demoCategory: cat } });
   }, [set]);
 
-  const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addFreq: 'qd_m' }); }, [set]);
+  const manualAdd = useCallback(() => { clearTimer('st'); set({ addStep: 'confirm', addMode: 'manual', scanned: null, scanMissed: false, addCategory: null, addName: '', addDose: 1, addTimes: {}, addFreq: 'qd_m' }); }, [set]);
 
   const aiStepsFor = (s: State): [string, string][] => {
+    const custom = customSteps(s);
+    if (custom) return custom;
     if (s.addCategory) {
       const cat = DEMO_CATEGORIES.find((c) => c.id === s.addCategory);
       if (cat) {
@@ -930,6 +1047,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const submitAdd = useCallback(() => {
     if (!stateRef.current.addName.trim()) { flash('请先填写药品名称'); return; }
+    if (!stateRef.current.addDose) { flash('请选择每次的片数'); return; }
+    const problem = scheduleError(addSchedule(stateRef.current));
+    if (problem) { flash(problem); return; }
     clearTimer('at'); clearTimer('aiT');
     set({ addStep: 'thinking', aiIdx: 0 });
     const n = aiStepsFor(stateRef.current).length;
@@ -949,9 +1069,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const cat = s.addCategory ? DEMO_CATEGORIES.find((c) => c.id === s.addCategory) : null;
     const b = s.scanned && s.scanned.name === name ? s.scanned : barcodes.find((x) => x.name === name);
     const freq = FREQS.find((f) => f.id === s.addFreq) || FREQS[0];
-    const schedule: { slot: SlotId; time: string }[] = cat
-      ? [{ slot: cat.slot, time: cat.time }]
-      : freq.slots.map((id) => ({ slot: id, time: SLOTS.find((x) => x.id === id)!.def }));
+    const schedule = addSchedule(s);
     const mb = b && s.addFreq === b.freq ? b : null;
     const pc = pickColor();
     const tier = b ? b.tier : cat ? 3 : 2;
@@ -962,16 +1080,19 @@ export function AppProvider({ children }: { children: ReactNode }) {
       course: b && b.course ? b.course : undefined, noteKind: b && b.noteKind ? b.noteKind : undefined, conflicts: b && b.conflicts ? b.conflicts : [],
     };
     const steps = aiStepsFor(s);
-    const meta = cat
+    const meta = demoLabel(s.scannedCode) ? {
+      coolNote:pc.note, note:'扫码示例仅用于演示药名录入，时间和片数由你填写。', warn:true,
+      before:'手动设置', after:schedule.map(x=>x.time).join('、'), why:['按确认页填写的时间保存提醒'],
+    } : cat
       ? {
           coolNote: pc.note, note: cat.reason, warn: false,
-          before: '按「' + cat.timing + '」单独设提醒', after: cat.slot + ' ' + cat.time,
+          before: '按「' + cat.timing + '」单独设提醒', after: schedule.map(x=>x.time).join('、'),
           why: cat.spacing.map((sp) => '与「' + sp.withName + '」间隔 ≥' + sp.minHours + ' 小时'),
           conflicts: [], todo: [], severe: false, course: null, demoCategory: cat,
         }
       : {
           coolNote: pc.note, note: b ? b.note : 'AI 没有发现高危特征，按常规药处理：漏吃不会强提醒，汇总到晚间摘要。', warn: b ? b.warn : false,
-          before: mb ? mb.before : '单独设 ' + freq.slots.length + ' 个提醒', after: mb ? mb.after : '并入已有时段，不新增提醒',
+          before: mb ? mb.before : '单独设 ' + freq.slots.length + ' 个提醒', after: schedule.map(x=>x.time).join('、'),
           why: (b && b.conflicts && b.conflicts.length > 2 ? steps.slice(-2) : steps).map((x) => x[1]),
           conflicts: b && b.conflicts ? b.conflicts : [], todo: b && b.todo ? b.todo : [], severe: !!(b && b.severe), course: b && b.course ? b.course : null,
         };
@@ -979,8 +1100,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       set({addStep:'confirm'});
       return;
     }
-    set({ drugs: s.drugs.concat([drug]), addStep: 'result', addResultId: drug.id, addMeta: meta, planVer: s.planVer + 1 });
-    addLog({ drug: name, color: pc.id, type: 'plan', ev: '新增', short: (s.addMode === 'scan' ? 'App 扫码录入' : 'App 手动录入') + '，已同步安心胶囊', src: 'App' });
+    set({ drugs: s.drugs.concat([drug]), addStep: 'result', addResultId: drug.id, addMeta: meta, ...(bridgeMode ? {} : {planVer: s.planVer + 1}) });
+    addLog({ drug: name, color: pc.id, type: 'plan', ev: '新增', short: (s.addMode === 'scan' ? 'App 扫码录入' : 'App 手动录入') + (bridgeMode ? '，已同步设备' : '，仅当前页面'), src: 'App' });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [set, addLog, pickColor]);
 
@@ -1001,12 +1122,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!d || !s.draft) return;
     const wasReview = d.needsReview;
     const schedule = Object.entries(s.draft.slots).map(([slot, time]) => ({ slot: slot as SlotId, time }));
+    const problem = scheduleError(schedule);
+    if (problem) { flash(problem); return; }
     const drugs = s.drugs.map((x): Drug => (x.id === d.id ? { ...x, dose: s.draft!.dose, schedule, needsReview: false } : x));
     if(bridgeMode && !await syncDrug(drugs.find(x=>x.id===d.id)!,'edit'))return;
-    set({ drugs, sheet: null, planVer: s.planVer + 1 });
+    set({ drugs, sheet: null, ...(bridgeMode ? {} : {planVer: s.planVer + 1}) });
     const slotsText = SLOTS.filter((sl) => s.draft!.slots[sl.id]).map((sl) => sl.label + ' ' + s.draft!.slots[sl.id]).join('、');
     addLog({ drug: d.name, color: d.colorId, type: 'plan', ev: wasReview ? '已核对' : '已调整', short: slotsText + ' · 每次 ' + DOSE_KEY(s.draft.dose), src: 'App' });
-    flash(wasReview ? '已确认，' + d.name + ' 明早 07:30 开始提醒' : '已保存，安心胶囊已更新');
+    flash(bridgeMode ? '已保存并核对设备计划' : '仅保存在当前页面，未连接开发板');
   }, [set, addLog, flash]);
 
   const holdDrug = useCallback(async () => {
@@ -1037,48 +1160,38 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const stopped: Drug[] = [{ ...d, status: 'stopped', stoppedAt: '12-18', colorCooldownUntil: '01-01' } as Drug].concat(s.stopped);
     const cn = col(d.colorId).name;
     if(bridgeMode && !await syncDrug(d,'stop'))return;
-    set({ drugs, stopped, stopId: null, sheet: null, planVer: s.planVer + 1, showStopped: true });
+    set({ drugs, stopped, stopId: null, sheet: null, ...(bridgeMode ? {} : {planVer: s.planVer + 1}), showStopped: true });
     addLog({ drug: d.name, color: d.colorId, type: 'stopped', ev: '停药', short: 'App 停药，' + cn + '色贴纸已失效', src: 'App' });
-    flash('已停药，安心胶囊不再提醒' + d.name);
+    flash(bridgeMode ? '设备已移除提醒 · ' + d.name : '已从当前演示计划移除');
   }, [set, addLog, flash]);
 
   const toggleRec = useCallback(async () => {
-    if(bridgeMode){
-      if(stopMic.current){stopMic.current(true);return;}
-      if(micPending.current || writing.current)return;
-      micPending.current=true;
-      try{
-        stopMic.current=await record(recSec=>set({recSec}),blob=>{
-          stopMic.current=null;
-          set({recState:'idle'});
-          void sendAudio(blob);
-        });
-        if(stateRef.current.tab!=='settings'||stateRef.current.voice!=='record'){stopMic.current(false);return;}
-        set({recState:'recording',recSec:0});
-      }catch{flash('无法录音，请检查麦克风权限或上传文件');}
-      finally{micPending.current=false;}
-      return;
-    }
-    clearTimer('recT');
-    const s = stateRef.current;
-    if (s.recState === 'recording') { set({ recState: 'done', syncAt: '18:43' }); return; }
-    set({ recState: 'recording', recSec: 0 });
-    timers.current.recT = setInterval(() => {
-      const n = stateRef.current.recSec + 1;
-      if (n >= 4) { clearTimer('recT'); set({ recSec: n, recState: 'done', syncAt: '18:43' }); return; }
-      set({ recSec: n });
-    }, 1000);
+    if (stopMic.current) { stopMic.current(true); return; }
+    if (micPending.current || writing.current) return;
+    micPending.current = true;
+    try {
+      stopMic.current = await record(recSec=>set({recSec}), blob=>{
+        stopMic.current = null;
+        void sendAudio(blob);
+      });
+      if (stateRef.current.tab!=='settings' || stateRef.current.voice!=='record') {
+        stopMic.current(false);
+        return;
+      }
+      set({recState:'recording', recSec:0, audioPhase:'idle', audioError:'', wav:undefined, uploadName:''});
+    } catch {
+      set({audioPhase:'error', audioError:'无法录音，请检查麦克风权限或选择音频文件。', wav:undefined, recState:'idle', uploadName:''});
+    } finally { micPending.current = false; }
   }, [set]);
 
   useEffect(()=>{
-    if(bridgeMode && (state.tab!=='settings' || state.voice!=='record'))stopMic.current?.(false);
+    if (state.tab!=='settings' || state.voice!=='record') stopMic.current?.(false);
   },[state.tab,state.voice]);
+  useEffect(()=>()=>stopMic.current?.(false),[]);
 
-  const onFile = useCallback((f: File | null) => {
-    if(bridgeMode){if(f)void sendAudio(f,f.name);return;}
-    if (f) { set({ uploadName: f.name, syncAt: '18:43' }); flash('已上传「' + f.name + '」，已同步到安心胶囊'); }
-    else set({ uploadName: '', syncAt: '18:43' });
-  }, [set, flash]);
+  const onFile = (file: File | null) => {
+    if (file && !micPending.current && !stopMic.current) void sendAudio(file,file.name);
+  };
 
   const callMom = useCallback(() => {
     const s = stateRef.current;
@@ -1122,9 +1235,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openAdd, recognize, manualAdd, onBarcodeDetected, onManualCategory, submitAdd,
     editNew: () => { const id = stateRef.current.addResultId; if (id) openEdit(id); },
     closeSheet: () => { clearTimer('st'); clearTimer('at'); clearTimer('aiT'); set({ sheet: null }); },
-    toggleRec, onFile,
+    toggleRec, onFile, saveSettings,
+    retryAudio: () => {
+      const {wav,uploadName}=stateRef.current;
+      if (wav && bridgeMode) void sendAudio(wav,uploadName,true);
+    },
     onName: (v) => set({ addName: v }),
-    onCallName: (v) => set({ callName: v, syncAt: '18:43' }),
+    onCallName: (v) => set({ callName: v, prefsDirty:true }),
     setWinIn: () => set({ pastWindow: false }),
     setWinPast: () => set({ pastWindow: true }),
     toggleAlertDetail: () => set({ alertDetail: !stateRef.current.alertDetail }),
@@ -1137,13 +1254,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setLogFilter: (f) => set({ logFilter: f }),
     flash,
     noteText: (kind, id) => noteText(kind, id),
-    setMode: (m) => set({ mode: m, font: m === 'self' && stateRef.current.font === 'normal' ? 'large' : stateRef.current.font, syncAt: '18:43' }),
+    setMode: (m) => set({ mode: m, prefsDirty:true, font: m === 'self' && stateRef.current.font === 'normal' ? 'large' : stateRef.current.font, syncAt: '18:43' }),
     setDraftDose: (v) => { const d = stateRef.current.draft; if (d) set({ draft: { ...d, dose: v as Drug['dose'] } }); },
     toggleDraftSlot: (slot) => {
       const s = stateRef.current;
       if (!s.draft) return;
       const n = { ...s.draft.slots };
-      if (n[slot]) { if (Object.keys(n).length > 1) delete n[slot]; } else n[slot] = SLOTS.find((x) => x.id === slot)!.def;
+      if (slot in n) { if (Object.keys(n).length > 1) delete n[slot]; } else n[slot] = SLOTS.find((x) => x.id === slot)!.def;
       set({ draft: { ...s.draft, slots: n } });
     },
     setDraftTime: (slot, time) => { const d = stateRef.current.draft; if (d) set({ draft: { ...d, slots: { ...d.slots, [slot]: time } } }); },

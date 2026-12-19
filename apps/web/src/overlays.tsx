@@ -2,6 +2,7 @@ import { useApp } from './state/yaoanxin';
 import { C } from './lib/tokens';
 import { IconAlert, IconCheck, IconClose, Mascot } from './ui';
 import { BarcodeScanner } from './components/BarcodeScanner';
+import demoBarcodes from './lib/demoBarcodes.json';
 
 function HighRiskAlertDialog() {
   const { vals, act } = useApp();
@@ -18,6 +19,27 @@ function HighRiskAlertDialog() {
         <button type="button" onClick={act.snooze} style={{ border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer', color: C.ink2, fontWeight: 600, fontSize: 16, padding: 8, minHeight: 44 }}>查看详情</button>
       </div>
     </>
+  );
+}
+
+function ReminderTime({ label, time, onChange }: {label:string; time:string; onChange:(time:string)=>void}) {
+  function adjust(step: number) {
+    const [hour, minute] = time.split(':').map(Number);
+    const value = (hour * 60 + minute + step + 1440) % 1440;
+    onChange(String(Math.floor(value/60)).padStart(2,'0') + ':' + String(value%60).padStart(2,'0'));
+  }
+  const button = {font:'inherit', fontSize:24, fontWeight:700, color:C.primaryInk, background:C.white,
+    border:'1px solid '+C.border, borderRadius:12, width:44, height:44, cursor:'pointer'};
+  return (
+    <div style={{display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:8, background:C.surface, borderRadius:16, padding:12, fontSize:17}}>
+      <span>{label}的提醒时间</span>
+      <div style={{display:'flex', gap:6, alignItems:'center', maxWidth:'100%'}}>
+        <button type="button" style={button} disabled={!time} aria-label={label+'减少一分钟'} onClick={()=>adjust(-1)}>−</button>
+        <input aria-label={label+'的提醒时间'} required type="time" step={60} value={time} onChange={e=>onChange(e.target.value)}
+          style={{font:'inherit', fontSize:18, fontWeight:700, color:C.navy, background:C.white, padding:'8px 6px', border:'1px solid '+C.border, borderRadius:12, minWidth:0, minHeight:44, boxSizing:'border-box'}} />
+        <button type="button" style={button} disabled={!time} aria-label={label+'增加一分钟'} onClick={()=>adjust(1)}>+</button>
+      </div>
+    </div>
   );
 }
 
@@ -90,11 +112,8 @@ function DrugEditorSheet() {
                     <button key={i} type="button" onClick={() => act.toggleDraftSlot(o.id)} aria-pressed={o.on} style={{ font: 'inherit', cursor: 'pointer', border: `2px solid ${o.on ? C.primary : C.border}`, background: o.on ? C.surfaceBlue : C.white, color: o.on ? C.primaryInk : C.navy, fontWeight: 700, fontSize: 18, padding: '12px 4px', borderRadius: 16, minHeight: 58 }}>{o.label}</button>
                   ))}
                 </div>
-                {ed.times.map((tm: any, i: number) => (
-                  <label key={i} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, background: C.surface, borderRadius: 16, padding: '10px 14px', fontSize: 17 }}>
-                    <span>{tm.label}的提醒时间</span>
-                    <input type="time" value={tm.time} onChange={(e) => act.setDraftTime(tm.id, e.target.value)} style={{ font: 'inherit', fontSize: 18, fontWeight: 600, border: 0, borderRadius: 12, padding: '8px 12px', background: C.white, minHeight: 44, boxSizing: 'border-box', color: C.navy }} />
-                  </label>
+                {ed.times.map((tm: any) => (
+                  <ReminderTime key={tm.id} label={tm.label} time={tm.time} onChange={time=>act.setDraftTime(tm.id,time)} />
                 ))}
               </div>
             </>
@@ -143,13 +162,13 @@ function AddDrugSheet() {
               {!a.scanMissed ? (
                 <>
                   <BarcodeScanner active onDetect={act.onBarcodeDetected} />
-                  <div style={{ fontSize: 17, color: C.ink2, textAlign: 'center' }}>把药品包装上的条形码放进框里，会自动识别</div>
+                  <div style={{ fontSize: 16, color: C.ink2, textAlign: 'center' }}>一次对准一个条码，保持条码完整、清晰</div>
                 </>
               ) : (
                 <>
                   <div style={{ background: C.warnBg, borderRadius: 18, padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div style={{ fontSize: 19, fontWeight: 800 }}>没识别出这个条形码</div>
-                    <div style={{ fontSize: 15, color: C.ink2 }}>条码 {a.scannedCode || ''} 不在药品库里。手动选择这类药，AI 会按类别排班。</div>
+                    <div style={{ fontSize: 15, color: C.ink2 }}>未能匹配条码 {a.scannedCode || ''}，可手动选择类别或使用示例。</div>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div style={{ fontSize: 18, fontWeight: 800 }}>选择药品类别</div>
@@ -162,6 +181,19 @@ function AddDrugSheet() {
                   </div>
                 </>
               )}
+              <details style={{background:C.surfaceBlue,borderRadius:16,padding:14}}>
+                <summary style={{cursor:'pointer',fontSize:16,fontWeight:700,color:C.primaryInk}}>扫码示例 · 5 种药品</summary>
+                <div style={{display:'grid',gap:8,marginTop:12}}>
+                  <a href="./demo-labels.pdf" target="_blank" rel="noopener" style={{color:C.primaryInk,paddingBottom:6}}>查看或打印 A4 条码标签</a>
+                  <span style={{fontSize:14,color:C.ink2}}>摄像头扫不出时，可点选示例进入确认页。</span>
+                  {demoBarcodes.map((sample,i)=>(
+                    <button key={sample.code} type="button" onClick={()=>act.onBarcodeDetected(sample.code)}
+                      style={{font:'inherit',cursor:'pointer',background:C.white,color:C.navy,border:0,borderRadius:12,textAlign:'left',padding:12,minHeight:46}}>
+                      {i+1} · {sample.name}
+                    </button>
+                  ))}
+                </div>
+              </details>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '12px 22px 18px', borderTop: `1px solid ${C.line}` }}>
               {!a.scanMissed && (
@@ -179,11 +211,12 @@ function AddDrugSheet() {
                 <div style={{ background: C.doneBg, borderRadius: 20, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: C.doneInk, fontSize: 15, fontWeight: 700 }}>
                     <IconCheck size={18} />
-                    识别成功 · 条码 {a.code}
+                    {a.isSample ? '演示标签' : '识别成功'} · 条码 {a.code}
                   </div>
                   <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.25 }}>{a.name}</div>
-                  <div style={{ fontSize: 16, color: C.doneBody }}>{a.specFull}</div>
-                  <div style={{ fontSize: 16, color: C.doneBody }}>说明书：{a.label}</div>
+                  {a.isSample && <div style={{fontSize:15,color:C.doneBody}}>仅供演示，请核对药名并填写片数和提醒时间。{vals.edgeMode && '确认后会写入设备。'}</div>}
+                  {a.specFull && <div style={{ fontSize: 16, color: C.doneBody }}>{a.specFull}</div>}
+                  {a.label && <div style={{ fontSize: 16, color: C.doneBody }}>说明书：{a.label}</div>}
                 </div>
               )}
               {a.isManual && (
@@ -209,10 +242,13 @@ function AddDrugSheet() {
                   <button key={i} type="button" onClick={() => act.set({ addFreq: o.id })} aria-pressed={o.on} style={{ font: 'inherit', cursor: 'pointer', textAlign: 'left', border: `2px solid ${o.on ? C.primary : C.border}`, background: o.on ? C.surfaceBlue : C.white, color: o.on ? C.primaryInk : C.navy, fontWeight: 700, fontSize: 17, padding: '14px 16px', borderRadius: 16, minHeight: 56 }}>{o.label}</button>
                 ))}
               </div>
-              <div style={{ fontSize: 15, color: C.ink3 }}>已按说明书预先选好。条形码里没有医生的个体医嘱，请按医生说的修改。</div>
+              {a.times.map((tm: any) => (
+                <ReminderTime key={tm.slot} label={tm.label} time={tm.time} onChange={time=>act.set({addTimes:{...a.addTimes,[tm.slot]:time}})} />
+              ))}
+              <div style={{fontSize:15,color:C.ink3}}>请按医嘱核对时间和剂量。{vals.edgeMode && '同一分钟只能设置一条提醒。'}</div>
             </div>
             <div style={{ padding: '12px 22px 18px', borderTop: `1px solid ${C.line}` }}>
-              <button type="button" onClick={act.submitAdd} style={{ border: 0, font: 'inherit', cursor: 'pointer', width: '100%', background: a.submitBg, color: C.white, fontWeight: 700, fontSize: 18, padding: 16, borderRadius: 16, minHeight: 58 }}>确认，交给 AI 排班</button>
+              <button type="button" onClick={act.submitAdd} style={{ border: 0, font: 'inherit', cursor: 'pointer', width: '100%', background: a.submitBg, color: C.white, fontWeight: 700, fontSize: 18, padding: 16, borderRadius: 16, minHeight: 58 }}>{vals.edgeMode ? '确认并同步到设备' : a.isSample ? '保存到当前演示计划' : '确认，交给 AI 排班'}</button>
             </div>
           </>
         )}
@@ -222,8 +258,8 @@ function AddDrugSheet() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <Mascot size={58} height={70} />
               <div>
-                <div style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.3 }}>AI 正在为「{a.name}」排班</div>
-                <div style={{ fontSize: 15, color: C.ink3 }}>对照{vals.who}正在吃的 {a.existing} 种药和身体情况，找安全又省心的安排</div>
+                <div style={{ fontSize: 21, fontWeight: 800, lineHeight: 1.3 }}>{vals.edgeMode ? '正在保存提醒' : '正在安排提醒'} · {a.name}</div>
+                <div style={{ fontSize: 15, color: C.ink3 }}>{a.isSample ? '按你填写的时间和片数保存演示提醒' : <>对照{vals.who}正在吃的 {a.existing} 种药和身体情况，找安全又省心的安排</>}</div>
               </div>
             </div>
             <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -269,8 +305,8 @@ function AddDrugSheet() {
                   ))}
                 </section>
               )}
-              <section aria-label="AI 排班方案" style={{ border: `2px solid ${C.coolBlue}`, borderRadius: 22, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div style={{ fontSize: 18, fontWeight: 800 }}>AI 排班方案</div>
+              {!a.isSample && <section aria-label="AI 排班方案" style={{ border: `2px solid ${C.coolBlue}`, borderRadius: 22, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ fontSize: 18, fontWeight: 800 }}>每日提醒计划</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
                   <div style={{ background: C.surface, borderRadius: 14, padding: '10px 12px' }}><div style={{ fontSize: 13, color: C.ink3 }}>照说明书直接加</div><div style={{ fontSize: 16, fontWeight: 700, color: C.ink2 }}>{a.r.before}</div></div>
                   <div style={{ background: C.surfaceBlue, borderRadius: 14, padding: '10px 12px' }}><div style={{ fontSize: 13, color: C.primaryInk }}>AI 排好后</div><div style={{ fontSize: 16, fontWeight: 800, color: C.primaryInk }}>{a.r.after}</div></div>
@@ -290,7 +326,7 @@ function AddDrugSheet() {
                 <ul style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 4, fontSize: 15, color: C.ink2 }}>
                   {a.r.why.map((w: any, i: number) => <li key={i}>{w.text}</li>)}
                 </ul>
-              </section>
+              </section>}
               {a.r.hasTodo && (
                 <section aria-label="需要你做的事" style={{ background: C.amberBg, borderRadius: 22, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <div style={{ fontSize: 18, fontWeight: 800, color: C.amberBtnText }}>需要你做的事</div>
@@ -307,7 +343,7 @@ function AddDrugSheet() {
                 </section>
               )}
               <div style={{ display: 'flex', flexDirection: 'column' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '14px 0', borderBottom: `1px solid ${C.line}`, fontSize: 17 }}><span style={{ color: C.ink3 }}>风险等级</span><strong style={{ color: a.r.tierFg }}>{a.r.tierLabel}</strong></div>
+                {!a.isSample && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '14px 0', borderBottom: `1px solid ${C.line}`, fontSize: 17 }}><span style={{ color: C.ink3 }}>风险等级</span><strong style={{ color: a.r.tierFg }}>{a.r.tierLabel}</strong></div>}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '14px 0', borderBottom: `1px solid ${C.line}`, fontSize: 17 }}><span style={{ color: C.ink3 }}>贴纸颜色</span><strong>{a.r.colorName}色</strong></div>
               </div>
               <div style={{ background: a.r.noteBg, borderRadius: 18, padding: '14px 16px', fontSize: 16, color: a.r.noteFg }}>{a.r.note}</div>
@@ -337,7 +373,7 @@ function StopDrugDialog() {
       <div role="alertdialog" aria-modal="true" aria-label="确认停药" style={{ position: 'fixed', left: '50%', top: '50%', transform: 'translate(-50%, -50%)', width: 'min(400px, calc(100% - 32px))', maxHeight: 'calc(100% - 40px)', overflow: 'auto', boxSizing: 'border-box', background: C.white, borderRadius: 28, zIndex: 80, padding: '26px 22px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
         <span style={{ width: 44, height: 44, borderRadius: '50%', background: st.hex, boxShadow: 'inset 0 0 0 2px rgba(0,0,0,0.15)' }} />
         <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.3 }}>停用{st.name}？</div>
-        <div style={{ fontSize: 17, color: C.ink2 }}>停药后，<strong style={{ color: C.navy }}>安心胶囊会立即停止提醒</strong>，旧的{st.colorName}色 NFC 贴纸同步失效。{vals.who}误扫旧药时，安心胶囊会说「此药已停用，切勿服用」。</div>
+        <div style={{ fontSize: 17, color: C.ink2 }}>{vals.edgeMode ? '确认后将从设备计划移除此药的所有提醒，保留已有服药记录。' : '仅从当前演示计划移除，设备计划不会改变。'}</div>
         <div style={{ fontSize: 15, color: C.ink3 }}>{st.colorName}色 14 天内（到 {st.cool}）不会分给新药，避免拿错。</div>
         <button type="button" onClick={act.confirmStop} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.danger, color: C.white, fontWeight: 700, fontSize: 18, padding: 16, borderRadius: 16, minHeight: 58 }}>确认停药</button>
         <button type="button" onClick={act.cancelStop} style={{ border: 0, font: 'inherit', cursor: 'pointer', background: C.surface, color: C.navy, fontWeight: 700, fontSize: 17, padding: 14, borderRadius: 16, minHeight: 54 }}>再想想</button>

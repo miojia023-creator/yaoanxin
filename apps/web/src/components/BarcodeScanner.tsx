@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
+import { demoReader } from '../lib/demoScanner';
 
 // 真实相机条码扫描：优先 BarcodeDetector（Chrome/Edge/Android），
 // 不可用则回退 @zxing/browser（iOS Safari 等）。
 export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) => void; active: boolean }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [originalSheet, setOriginalSheet] = useState(false);
   const onDetectRef = useRef(onDetect);
   onDetectRef.current = onDetect;
   const firedRef = useRef(false);
@@ -17,10 +19,11 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     let stream: MediaStream | null = null;
     let raf = 0;
     let cancelled = false;
+    let controls: { stop(): void } | undefined;
     let detector: { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } | null = null;
 
     const fire = (code: string) => {
-      if (firedRef.current) return;
+      if (cancelled || firedRef.current) return;
       firedRef.current = true;
       onDetectRef.current(code);
     };
@@ -36,7 +39,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
             /* 某些帧未就绪，忽略 */
           }
         }
-        raf = window.setTimeout(tick, 250);
+        if (!cancelled && !firedRef.current) raf = window.setTimeout(tick, 250);
       };
       tick();
     };
@@ -44,7 +47,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment' },
+          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
         if (cancelled) {
@@ -52,22 +55,38 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
           return;
         }
         const video = videoRef.current;
-        if (!video) return;
+        if (!video) { stream.getTracks().forEach(t=>t.stop()); return; }
         video.srcObject = stream;
         await video.play();
+        if (cancelled) return;
+        if (originalSheet) {
+          const read = demoReader();
+          let previous: string | undefined;
+          const tick = () => {
+            if (cancelled) return;
+            const code = video.readyState>=2 ? read(video) : undefined;
+            if (code && code===previous) { fire(code); return; }
+            previous=code;
+            raf=window.setTimeout(tick,200);
+          };
+          tick();
+          return;
+        }
 
         const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
         if (BarcodeDetectorCtor) {
-          detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'] });
-          startDetectLoop(video);
-        } else {
-          // ZXing 回退
-          const { BrowserMultiFormatReader } = await import('@zxing/browser');
-          const reader = new BrowserMultiFormatReader();
-          reader.decodeFromVideoDevice(undefined, video, (result) => {
-            if (result) fire(result.getText());
-          }).catch(() => setError('无法访问摄像头，请手动输入药名'));
+          try {
+            detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'] });
+          } catch { /* 部分浏览器只提供有限的条码格式，改用 ZXing。 */ }
         }
+        if (detector) { startDetectLoop(video); return; }
+        const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        if (cancelled) return;
+        const reader = new BrowserMultiFormatReader();
+        controls = await reader.decodeFromStream(stream, video, result => {
+          if (result) fire(result.getText());
+        });
+        if (cancelled) controls.stop();
       } catch {
         if (!cancelled) setError('摄像头不可用或未授权，请手动输入药名');
       }
@@ -76,13 +95,21 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     return () => {
       cancelled = true;
       clearTimeout(raf);
+      controls?.stop();
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [active]);
+  }, [active, originalSheet]);
 
   return (
+    <>
+    <label style={{display:'flex',alignItems:'center',gap:8,fontSize:16,cursor:'pointer'}}>
+      <input type="checkbox" checked={originalSheet} onChange={e=>setOriginalSheet(e.target.checked)}
+        style={{width:20,height:20}} />
+      扫原图上的 5 个示例（图案匹配）
+    </label>
     <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#142036' }}>
-      <video ref={videoRef} playsInline muted style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }} />
+      <video ref={videoRef} playsInline muted style={{ width: '100%', height: 240, objectFit: 'contain', display: 'block' }} />
+      {originalSheet && <span style={{position:'absolute',top:'50%',left:'20%',width:'60%',borderTop:'2px solid #00ddbd',pointerEvents:'none'}} />}
       {/* 取景角标 */}
       <span style={{ position: 'absolute', left: 22, top: 18, width: 34, height: 34, borderLeft: '3px solid #fff', borderTop: '3px solid #fff', borderRadius: '8px 0 0 0' }} />
       <span style={{ position: 'absolute', right: 22, top: 18, width: 34, height: 34, borderRight: '3px solid #fff', borderTop: '3px solid #fff', borderRadius: '0 8px 0 0' }} />
@@ -90,5 +117,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
       <span style={{ position: 'absolute', right: 22, bottom: 18, width: 34, height: 34, borderRight: '3px solid #fff', borderBottom: '3px solid #fff', borderRadius: '0 0 8px 0' }} />
       {error && <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 15, padding: 20, textAlign: 'center', background: 'rgba(20,32,54,0.9)' }}>{error}</div>}
     </div>
+    {originalSheet && <div style={{fontSize:15,textAlign:'center'}}>仅匹配原图示例。把条码横放在绿线中间，尽量与绿线等宽。</div>}
+    </>
   );
 }

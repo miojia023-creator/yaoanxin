@@ -117,7 +117,7 @@ function ScanFab() {
 function Shell() {
   const { vals } = useApp();
   // 联调列表会增长，允许在原来的手机预览框内滚动，不移动底部导航。
-  const scrollable = vals.narrow && vals.edgeMode;
+  const scrollable = vals.narrow;
   const frame = vals.narrow
     ? { ...(scrollable ? { display: 'flex', flexDirection: 'column' as const } : {}), marginTop: 24, height: 844, transform: 'translateZ(0)', borderTopLeftRadius: 28, borderTopRightRadius: 28, overflow: 'hidden' as const }
     : {};
