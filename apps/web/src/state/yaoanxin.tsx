@@ -651,22 +651,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 后端联调：拉取 /fn/today 覆盖分任务状态与设备电量；本地无后端时回退种子
+  // 后端联调：每 30s 轮询 /fn/today 覆盖分任务状态与设备电量（替代 SSE）；本地无后端时回退种子
   useEffect(() => {
     let cancelled = false;
-    api
-      .today()
-      .then((d: { sub_tasks?: { drug_id: string; slot: string; status: string }[]; device?: { battery_pct?: number } }) => {
-        if (cancelled || !d) return;
-        const statuses: Record<string, string> = {};
-        for (const st of d.sub_tasks || []) {
-          if (st.drug_id && st.slot) statuses[st.drug_id + '@' + st.slot] = st.status;
-        }
-        set({ remoteStatuses: statuses, remoteBattery: d.device?.battery_pct ?? null });
-      })
-      .catch(() => {});
+    const fetchToday = () => {
+      api
+        .today()
+        .then((d: { sub_tasks?: { drug_id: string; slot: string; status: string }[]; device?: { battery_pct?: number } }) => {
+          if (cancelled || !d) return;
+          const statuses: Record<string, string> = {};
+          for (const st of d.sub_tasks || []) {
+            if (st.drug_id && st.slot) statuses[st.drug_id + '@' + st.slot] = st.status;
+          }
+          set({ remoteStatuses: statuses, remoteBattery: d.device?.battery_pct ?? null });
+        })
+        .catch(() => {});
+    };
+    fetchToday();
+    const timer = setInterval(fetchToday, 30000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
   }, [set]);
 
