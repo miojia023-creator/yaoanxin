@@ -47,7 +47,8 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: { ideal: 'continuous' } },
+          // focusMode 为较新约束（Chrome 支持、iOS 忽略），TS DOM 类型未收录，故整体断言
+          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: { ideal: 'continuous' } } as MediaTrackConstraints,
           audio: false,
         });
         if (cancelled) {
