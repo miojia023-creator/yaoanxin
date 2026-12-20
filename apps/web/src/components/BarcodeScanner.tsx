@@ -108,7 +108,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
       扫原图上的 5 个示例（图案匹配）
     </label>
     <div style={{ position: 'relative', borderRadius: 16, overflow: 'hidden', background: '#142036' }}>
-      <video ref={videoRef} playsInline muted style={{ width: '100%', height: 240, objectFit: 'contain', display: 'block' }} />
+      <video ref={videoRef} playsInline muted style={{ width: '100%', aspectRatio: '16 / 9', objectFit: 'cover', display: 'block', background: '#142036' }} />
       {originalSheet && <span style={{position:'absolute',top:'50%',left:'20%',width:'60%',borderTop:'2px solid #00ddbd',pointerEvents:'none'}} />}
       {/* 取景角标 */}
       <span style={{ position: 'absolute', left: 22, top: 18, width: 34, height: 34, borderLeft: '3px solid #fff', borderTop: '3px solid #fff', borderRadius: '8px 0 0 0' }} />
