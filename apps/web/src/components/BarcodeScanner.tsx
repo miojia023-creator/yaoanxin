@@ -7,6 +7,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [originalSheet, setOriginalSheet] = useState(false);
+  const [diag, setDiag] = useState('');
   const onDetectRef = useRef(onDetect);
   onDetectRef.current = onDetect;
   const firedRef = useRef(false);
@@ -59,8 +60,10 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
         if (!video) { stream.getTracks().forEach(t=>t.stop()); return; }
         video.srcObject = stream;
         await video.play();
+        setDiag('流 ' + video.videoWidth + '×' + video.videoHeight + (video.videoWidth < video.videoHeight ? ' 竖屏' : ' 横屏') + ' · readyState=' + video.readyState);
         if (cancelled) return;
         if (originalSheet) {
+          setDiag((d) => d + ' · 图案匹配');
           const read = demoReader();
           let previous: string | undefined;
           const tick = () => {
@@ -81,8 +84,9 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
             detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'code_128', 'code_39', 'upc_a', 'upc_e'] });
           } catch { /* 部分浏览器只提供有限的条码格式，改用 ZXing。 */ }
         }
-        if (detector) { startDetectLoop(video); return; }
+        if (detector) { setDiag((d) => d + ' · BarcodeDetector'); startDetectLoop(video); return; }
         const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        setDiag((d) => d + ' · ZXing');
         if (cancelled) return;
         const reader = new BrowserMultiFormatReader();
         controls = await reader.decodeFromStream(stream, video, result => {
@@ -119,6 +123,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
       <span style={{ position: 'absolute', right: 22, bottom: 18, width: 34, height: 34, borderRight: '3px solid #fff', borderBottom: '3px solid #fff', borderRadius: '0 0 8px 0' }} />
       {error && <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: 15, padding: 20, textAlign: 'center', background: 'rgba(20,32,54,0.9)' }}>{error}</div>}
     </div>
+    {diag && <div style={{ fontSize: 13, color: '#e6f0ff', background: '#123a7a', borderRadius: 8, padding: '6px 10px', lineHeight: 1.4, wordBreak: 'break-all' }}>调试：{diag}</div>}
     {originalSheet && <div style={{fontSize:15,textAlign:'center'}}>仅匹配原图示例。把条码横放在绿线中间，尽量与绿线等宽。</div>}
     </>
   );
