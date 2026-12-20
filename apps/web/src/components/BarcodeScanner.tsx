@@ -47,7 +47,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     (async () => {
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 }, focusMode: { ideal: 'continuous' } },
           audio: false,
         });
         if (cancelled) {
@@ -69,7 +69,8 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
             previous=code;
             raf=window.setTimeout(tick,200);
           };
-          tick();
+          // 先等对焦稳定（iPhone 自动对焦需要时间）
+          raf = window.setTimeout(tick, 800);
           return;
         }
 
