@@ -19,6 +19,7 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
 
     let stream: MediaStream | null = null;
     let raf = 0;
+    let demoRaf = 0;
     let cancelled = false;
     let controls: { stop(): void } | undefined;
     let detector: { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string }[]> } | null = null;
@@ -62,22 +63,21 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
         await video.play();
         setDiag('流 ' + video.videoWidth + '×' + video.videoHeight + (video.videoWidth < video.videoHeight ? ' 竖屏' : ' 横屏') + ' · readyState=' + video.readyState);
         if (cancelled) return;
-        if (originalSheet) {
-          setDiag((d) => d + ' · 图案匹配');
-          const read = demoReader();
-          let previous: string | undefined;
-          const tick = () => {
-            if (cancelled) return;
-            const code = video.readyState>=2 ? read(video) : undefined;
-            if (code && code===previous) { fire(code); return; }
-            previous=code;
-            raf=window.setTimeout(tick,200);
-          };
-          // 先等对焦稳定（iPhone 自动对焦需要时间）
-          raf = window.setTimeout(tick, 800);
-          return;
-        }
 
+        // ① 图案匹配（始终运行）：应对「药盒条纹与印字不一致」导致标准解码失败的情况
+        const read = demoReader();
+        let demoPrev: string | undefined;
+        const demoTick = () => {
+          if (cancelled || firedRef.current) return;
+          const code = video.readyState >= 2 ? read(video) : undefined;
+          if (code && code === demoPrev) { fire(code); return; }
+          demoPrev = code;
+          demoRaf = window.setTimeout(demoTick, 200);
+        };
+        demoRaf = window.setTimeout(demoTick, 800); // 等对焦稳定
+        setDiag((d) => d + ' · 图案匹配');
+
+        // ② 标准条码检测（BarcodeDetector / ZXing），与图案匹配并行，谁先命中用谁
         const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: new (o: { formats: string[] }) => { detect(v: HTMLVideoElement): Promise<{ rawValue: string }[]> } }).BarcodeDetector;
         if (BarcodeDetectorCtor) {
           try {
@@ -103,10 +103,11 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
     return () => {
       cancelled = true;
       clearTimeout(raf);
+      clearTimeout(demoRaf);
       controls?.stop();
       stream?.getTracks().forEach((t) => t.stop());
     };
-  }, [active, originalSheet]);
+  }, [active]);
 
   return (
     <>
