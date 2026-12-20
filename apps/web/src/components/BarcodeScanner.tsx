@@ -88,7 +88,9 @@ export function BarcodeScanner({ onDetect, active }: { onDetect: (code: string) 
         const { BrowserMultiFormatReader } = await import('@zxing/browser');
         setDiag((d) => d + ' · ZXing');
         if (cancelled) return;
-        const reader = new BrowserMultiFormatReader();
+        // TRY_HARDER=3（DecodeHintType 枚举值）：尝试所有旋转（竖屏流里条码被转了 90°，默认不认）
+        const hints = new Map([[3, true]]);
+        const reader = new BrowserMultiFormatReader(hints);
         controls = await reader.decodeFromStream(stream, video, result => {
           if (result) fire(result.getText());
         });
